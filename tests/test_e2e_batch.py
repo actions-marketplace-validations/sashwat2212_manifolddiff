@@ -1,0 +1,334 @@
+"""Tests for Phase 2 E2E Spot batch runner, 2-layer kill-switch, and Triton benchmark."""
+
+from __future__ import annotations
+
+import hashlib
+import http.server
+import json
+import threading
+import time
+from typing import TYPE_CHECKING
+
+import pytest
+
+from manifolddiff.io.parquet_io import read_report_parquet
+from manifolddiff.io.schema import AtlasManifest
+from scripts.e2e.benchmark_triton import main as benchmark_main
+from scripts.e2e.benchmark_triton import run_benchmark
+from scripts.e2e.e2e_killswitch import (
+    E2EKillSwitchConfig,
+    terminate_e2e_node,
+    upload_dir_to_hf,
+    upload_dir_to_r2,
+    zero_resource_audit_checklist,
+)
+from scripts.e2e.run_atlas_batch import (
+    CONVNEXT_MODEL_ID,
+    DINOV2_FALLBACK_ID,
+    DINOV3_MODEL_ID,
+    FLAGSHIP_STUDY_IDS,
+    resolve_vision_pair,
+    run_batch,
+)
+from scripts.e2e.run_atlas_batch import main as batch_main
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from pathlib import Path
+
+type MockServerFactory = Callable[[list[int]], tuple[str, _MockE2EServerState]]
+
+
+class _MockE2EServerState:
+    def __init__(self, status_sequence: list[int]) -> None:
+        self.status_sequence = list(status_sequence)
+        self.requests: list[dict[str, str | None]] = []
+        self.lock = threading.Lock()
+
+
+def _start_mock_e2e_server(
+    status_sequence: list[int],
+) -> tuple[http.server.HTTPServer, _MockE2EServerState, threading.Thread]:
+    state = _MockE2EServerState(status_sequence)
+
+    class _Handler(http.server.BaseHTTPRequestHandler):
+        def do_DELETE(self) -> None:
+            with state.lock:
+                attempt_idx = len(state.requests)
+                state.requests.append(
+                    {
+                        "method": "DELETE",
+                        "path": self.path,
+                        "authorization": self.headers.get("Authorization"),
+                    }
+                )
+                code = (
+                    state.status_sequence[attempt_idx]
+                    if attempt_idx < len(state.status_sequence)
+                    else state.status_sequence[-1]
+                )
+            body = json.dumps({"status": code, "attempt": attempt_idx + 1}).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            _ = (format, args)
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, state, thread
+
+
+def _verify_sha256sums(sums_file: Path, base_dir: Path) -> int:
+    lines = [line for line in sums_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert lines
+    for line in lines:
+        expected_hex, rel_path = line.split("  ", maxsplit=1)
+        target = base_dir / rel_path
+        assert target.is_file(), f"Missing checksum target: {target}"
+        actual_hex = hashlib.sha256(target.read_bytes()).hexdigest()
+        assert actual_hex == expected_hex
+    return len(lines)
+
+
+@pytest.fixture
+def mock_e2e_factory() -> Iterator[MockServerFactory]:
+    servers: list[tuple[http.server.HTTPServer, threading.Thread]] = []
+
+    def _factory(status_sequence: list[int]) -> tuple[str, _MockE2EServerState]:
+        server, state, thread = _start_mock_e2e_server(status_sequence)
+        servers.append((server, thread))
+        host, port = server.server_address[:2]
+        return f"http://{host}:{port}/myaccount/api/v1", state
+
+    yield _factory
+
+    for server, thread in servers:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5.0)
+
+
+def test_killswitch_retries_after_500_and_succeeds(mock_e2e_factory: MockServerFactory) -> None:
+    base_url, state = mock_e2e_factory([500, 200])
+    cfg = E2EKillSwitchConfig(
+        api_key="key-test-123",
+        auth_token="tok-fixture-456",  # noqa: S106
+        project_id="proj-42",
+        node_id="node-99",
+        api_base_url=base_url,
+        timeout_s=5.0,
+    )
+
+    result = terminate_e2e_node(
+        cfg,
+        max_retries=3,
+        backoff_s=0.01,
+        dry_run=False,
+        allow_poweroff_fallback=False,
+    )
+
+    assert result.api_terminated is True
+    assert result.attempts == 2
+    assert result.status_code == 200
+    assert result.poweroff_fallback_triggered is False
+    assert len(state.requests) == 2
+    expected_path = "/myaccount/api/v1/nodes/node-99/?apikey=key-test-123&project_id=proj-42"
+    for req in state.requests:
+        assert req["method"] == "DELETE"
+        assert req["authorization"] == "Bearer tok-fixture-456"
+        assert req["path"] == expected_path
+
+
+def test_killswitch_handles_total_failure_without_poweroff(
+    mock_e2e_factory: MockServerFactory,
+) -> None:
+    base_url, state = mock_e2e_factory([503, 502, 500])
+    cfg = E2EKillSwitchConfig(
+        api_key="key-fail",
+        auth_token="tok-fail",  # noqa: S106
+        project_id="proj-1",
+        node_id="node-7",
+        api_base_url=base_url,
+        timeout_s=5.0,
+    )
+
+    result = terminate_e2e_node(
+        cfg,
+        max_retries=3,
+        backoff_s=0.01,
+        dry_run=False,
+        allow_poweroff_fallback=False,
+    )
+
+    assert result.api_terminated is False
+    assert result.attempts == 3
+    assert result.status_code == 500
+    assert result.poweroff_fallback_triggered is False
+    assert len(state.requests) == 3
+
+
+def test_killswitch_dry_run_has_zero_side_effects(mock_e2e_factory: MockServerFactory) -> None:
+    base_url, state = mock_e2e_factory([500])
+    cfg = E2EKillSwitchConfig(
+        api_key="key-dry",
+        auth_token="tok-dry",  # noqa: S106
+        project_id="proj-dry",
+        node_id="node-dry",
+        api_base_url=base_url,
+    )
+
+    result = terminate_e2e_node(
+        cfg,
+        max_retries=3,
+        backoff_s=0.01,
+        dry_run=True,
+        allow_poweroff_fallback=True,
+    )
+
+    assert result.api_terminated is False
+    assert result.attempts == 0
+    assert result.status_code is None
+    assert result.poweroff_fallback_triggered is False
+    assert state.requests == []
+
+
+def test_killswitch_config_from_env_and_dry_run_uploaders(tmp_path: Path) -> None:
+    env = {
+        "E2E_API_KEY": "k1",
+        "E2E_AUTH_TOKEN": "t1",
+        "E2E_PROJECT_ID": "p1",
+        "E2E_NODE_ID": "n1",
+    }
+    cfg = E2EKillSwitchConfig.from_env(env)
+    assert cfg.api_key == "k1"
+    assert cfg.auth_token == "t1"  # noqa: S105
+    assert cfg.project_id == "p1"
+    assert cfg.node_id == "n1"
+    assert cfg.api_base_url == "https://api.e2enetworks.com/myaccount/api/v1"
+
+    missing_env = {"E2E_API_KEY": "k1", "E2E_AUTH_TOKEN": "t1", "E2E_PROJECT_ID": "p1"}
+    with pytest.raises(ValueError, match="E2E_NODE_ID"):
+        E2EKillSwitchConfig.from_env(missing_env)
+
+    sample_dir = tmp_path / "artifacts"
+    (sample_dir / "nested").mkdir(parents=True)
+    (sample_dir / "summary.json").write_text("{}", encoding="utf-8")
+    (sample_dir / "nested" / "layers.parquet").write_bytes(b"PAR1")
+
+    planned_keys = upload_dir_to_r2(sample_dir, "atlas/v1", dry_run=True)
+    assert planned_keys == ["atlas/v1/nested/layers.parquet", "atlas/v1/summary.json"]
+
+    hf_msg = upload_dir_to_hf(sample_dir, "sashwat/manifolddiff-atlas", dry_run=True)
+    assert "sashwat/manifolddiff-atlas" in hf_msg
+    assert "dry-run" in hf_msg.lower()
+
+    checklist = zero_resource_audit_checklist()
+    assert "0 active nodes" in checklist.lower()
+    assert "0 orphaned block volumes" in checklist.lower()
+    assert "0 reserved ips" in checklist.lower()
+    assert "500" in checklist
+
+
+def test_resolve_vision_pair_fallback_and_gated_selection() -> None:
+    assert resolve_vision_pair(None) == (DINOV2_FALLBACK_ID, CONVNEXT_MODEL_ID)
+    assert resolve_vision_pair("   ") == (DINOV2_FALLBACK_ID, CONVNEXT_MODEL_ID)
+    assert resolve_vision_pair("hf_valid", access_checker=lambda _repo, _tok: True) == (
+        DINOV3_MODEL_ID,
+        CONVNEXT_MODEL_ID,
+    )
+    assert resolve_vision_pair("hf_denied", access_checker=lambda _repo, _tok: False) == (
+        DINOV2_FALLBACK_ID,
+        CONVNEXT_MODEL_ID,
+    )
+
+
+def test_batch_checkpoint_and_resume_skips_completed_studies(tmp_path: Path) -> None:
+    out_dir = tmp_path / "resume_run"
+    first_study = "paper-repro-rich-vs-lazy"
+    second_study = "paper-repro-rnn-vs-ssm"
+
+    # Run only the first study to create its atomic .completed.json checkpoint.
+    summary_1 = run_batch(
+        out_dir=out_dir,
+        study_ids=[first_study],
+        dry_run=True,
+        seed=42,
+        allow_poweroff_fallback=False,
+    )
+    assert summary_1.completed_studies == [first_study]
+    assert summary_1.skipped_studies == []
+
+    marker_path = out_dir / "reports" / first_study / ".completed.json"
+    assert marker_path.is_file()
+    layers_path = out_dir / "reports" / first_study / "layers.parquet"
+    mtime_before = layers_path.stat().st_mtime_ns
+
+    time.sleep(0.02)
+
+    # Resume with both studies: first must be skipped untouched, second executed.
+    summary_2 = run_batch(
+        out_dir=out_dir,
+        study_ids=[first_study, second_study],
+        dry_run=True,
+        seed=42,
+        allow_poweroff_fallback=False,
+    )
+    assert summary_2.skipped_studies == [first_study]
+    assert summary_2.completed_studies == [second_study]
+    assert layers_path.stat().st_mtime_ns == mtime_before
+    assert (out_dir / "reports" / second_study / ".completed.json").is_file()
+
+
+def test_run_atlas_batch_dry_run_end_to_end(tmp_path: Path) -> None:
+    out_dir = tmp_path / "full_dry_run"
+    exit_code = batch_main(["--dry-run", "--out", str(out_dir), "--seed", "42"])
+    assert exit_code == 0
+
+    atlas_dir = out_dir / "atlas"
+    manifest_file = atlas_dir / "manifest.json"
+    assert manifest_file.is_file()
+    manifest = AtlasManifest.model_validate_json(manifest_file.read_text(encoding="utf-8"))
+    assert manifest.study_count == len(FLAGSHIP_STUDY_IDS)
+    assert {entry.study_id for entry in manifest.studies} == set(FLAGSHIP_STUDY_IDS)
+
+    for study_id in FLAGSHIP_STUDY_IDS:
+        report_dir = out_dir / "reports" / study_id
+        assert (report_dir / ".completed.json").is_file()
+        report = read_report_parquet(report_dir / "layers.parquet")
+        assert report.study_id == study_id
+        assert len(report.layers) >= 1
+
+        study_atlas = atlas_dir / study_id
+        assert (study_atlas / "summary.json").is_file()
+        assert (study_atlas / "mesh.bin").is_file()
+        assert (study_atlas / "layers.parquet").is_file()
+        assert (study_atlas / "samples.parquet").is_file()
+        checked = _verify_sha256sums(study_atlas / "SHA256SUMS.txt", study_atlas)
+        assert checked == 4
+
+    root_checked = _verify_sha256sums(atlas_dir / "SHA256SUMS.txt", atlas_dir)
+    assert root_checked >= len(FLAGSHIP_STUDY_IDS) * 5 + 1
+
+
+def test_benchmark_triton_dry_run_parity_and_outputs(tmp_path: Path) -> None:
+    result = run_benchmark(dry_run=True)
+    assert result.parity_ok is True
+    assert result.max_abs_diff_triton_vs_ref <= 1e-4
+    assert result.max_abs_diff_ref_vs_naive <= 1e-4
+    assert result.chunked_ms > 0.0
+    assert result.naive_ms > 0.0
+
+    json_out = tmp_path / "bench.json"
+    md_out = tmp_path / "bench.md"
+    exit_code = benchmark_main(["--dry-run", "--json-out", str(json_out), "--md-out", str(md_out)])
+    assert exit_code == 0
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    assert payload["parity_ok"] is True
+    assert payload["vocab_size"] > 0
+    md_text = md_out.read_text(encoding="utf-8")
+    assert "Fisher-Rao" in md_text
