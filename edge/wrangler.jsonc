@@ -1,0 +1,16 @@
+{
+  "name": "manifolddiff-edge-submissions",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "vars": {
+    "RATE_LIMIT_MAX_REQUESTS": "10",
+    "RATE_LIMIT_WINDOW_SECONDS": "3600"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "manifolddiff-submissions",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}
