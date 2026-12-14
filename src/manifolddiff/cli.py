@@ -26,6 +26,7 @@ from manifolddiff.io.atlas_builder import (
 from manifolddiff.io.html_report import write_html_report
 from manifolddiff.io.parquet_io import read_report_parquet, write_report_parquet
 from manifolddiff.io.safe_loader import SafeLoadPolicy, UnsafeCheckpointError
+from manifolddiff.logging import LogFormat, configure_logging
 
 app = typer.Typer(
     name="manifolddiff",
@@ -66,6 +67,43 @@ class QuantizeChoice(StrEnum):
 
     NONE = "none"
     NF4 = "nf4"
+
+
+class LogFormatChoice(StrEnum):
+    """Supported structured log formats written to stderr."""
+
+    TEXT = "text"
+    JSON = "json"
+
+
+@app.callback()
+def main(
+    ctx: typer.Context,
+    *,
+    log_format: Annotated[
+        LogFormatChoice,
+        typer.Option(
+            "--log-format",
+            case_sensitive=False,
+            help="Structured log format written to stderr: text or json.",
+        ),
+    ] = LogFormatChoice.TEXT,
+    verbose: Annotated[
+        bool,
+        typer.Option(
+            "--verbose",
+            "-v",
+            help="Enable verbose debug logging to stderr.",
+        ),
+    ] = False,
+) -> None:
+    """Configure global observability options before dispatching subcommands."""
+    selected_format: LogFormat = "json" if log_format is LogFormatChoice.JSON else "text"
+    logger = configure_logging(selected_format, verbose=verbose)
+    logger.debug(
+        "CLI command invoked",
+        extra={"event": "cli.invoke", "subcommand": ctx.invoked_subcommand},
+    )
 
 
 def _triton_version() -> str:
