@@ -17,6 +17,7 @@ from rich.table import Table
 
 from manifolddiff import __version__
 from manifolddiff.api import DemoStudyName, run_demo_study
+from manifolddiff.hf_adapter import AdapterEngineMode, HFModelSpec, diff_hf_models
 from manifolddiff.io.atlas_builder import (
     MAX_STATIC_ASSET_BYTES,
     AssetSizeLimitError,
@@ -24,6 +25,7 @@ from manifolddiff.io.atlas_builder import (
 )
 from manifolddiff.io.html_report import write_html_report
 from manifolddiff.io.parquet_io import read_report_parquet, write_report_parquet
+from manifolddiff.io.safe_loader import SafeLoadPolicy, UnsafeCheckpointError
 
 app = typer.Typer(
     name="manifolddiff",
@@ -49,6 +51,21 @@ class ExportFormat(StrEnum):
 
     JSON = "json"
     HTML = "html"
+
+
+class EngineChoice(StrEnum):
+    """Supported geometry diff engine selections."""
+
+    AUTO = "auto"
+    CONTINUOUS = "continuous"
+    STATISTICAL = "statistical"
+
+
+class QuantizeChoice(StrEnum):
+    """Supported quantization modes for model_b."""
+
+    NONE = "none"
+    NF4 = "nf4"
 
 
 def _triton_version() -> str:
@@ -82,8 +99,30 @@ def version() -> None:
     _console.print(f"manifolddiff {__version__}")
 
 
+def _parse_layer_list(raw_layers: str | None) -> list[str] | None:
+    if raw_layers is None:
+        return None
+    parsed = [item.strip() for item in raw_layers.split(",") if item.strip()]
+    if not parsed:
+        msg = "--layers must contain at least one non-empty comma-separated module name."
+        raise ValueError(msg)
+    return parsed
+
+
 @app.command("diff")
 def diff_command(  # noqa: PLR0913
+    model_a: Annotated[
+        str | None,
+        typer.Argument(
+            help="Optional Hugging Face repo ID or local path for Model A.",
+        ),
+    ] = None,
+    model_b: Annotated[
+        str | None,
+        typer.Argument(
+            help="Optional Hugging Face repo ID or local path for Model B.",
+        ),
+    ] = None,
     *,
     demo_study: Annotated[
         str,
@@ -92,6 +131,50 @@ def diff_command(  # noqa: PLR0913
             help="Built-in arXiv:2603.28764 study to run: rich-vs-lazy or rnn-vs-ssm.",
         ),
     ] = "rich-vs-lazy",
+    engine: Annotated[
+        EngineChoice,
+        typer.Option(
+            "--engine",
+            case_sensitive=False,
+            help="Geometry engine: auto, continuous, or statistical.",
+        ),
+    ] = EngineChoice.AUTO,
+    layers: Annotated[
+        str | None,
+        typer.Option(
+            "--layers",
+            help="Optional comma-separated list of named layers to compare.",
+        ),
+    ] = None,
+    lora_b: Annotated[
+        str | None,
+        typer.Option(
+            "--lora-b",
+            help="Optional PEFT LoRA adapter repo ID or local path applied to model_b.",
+        ),
+    ] = None,
+    quantize_b: Annotated[
+        QuantizeChoice,
+        typer.Option(
+            "--quantize-b",
+            case_sensitive=False,
+            help="Optional quantization mode for model_b: none or nf4.",
+        ),
+    ] = QuantizeChoice.NONE,
+    allow_unsafe_pickle: Annotated[
+        bool,
+        typer.Option(
+            "--allow-unsafe-pickle",
+            help="Allow legacy pickle (.bin/.pt) checkpoint deserialization (CWE-502 opt-in).",
+        ),
+    ] = False,
+    trust_remote_code: Annotated[
+        bool,
+        typer.Option(
+            "--trust-remote-code",
+            help="Allow executing remote Hugging Face repository Python code (opt-in).",
+        ),
+    ] = False,
     probes: Annotated[
         int,
         typer.Option("--probes", min=2, max=128, help="Number of orthonormal tangent probes k."),
@@ -127,20 +210,64 @@ def diff_command(  # noqa: PLR0913
     ] = None,
 ) -> None:
     """Run an intrinsic geometry diff and write Schema v1.0 Parquet/JSON artifacts."""
-    if demo_study not in ("rich-vs-lazy", "rnn-vs-ssm"):
+    if (model_a is None) != (model_b is None):
         _err_console.print(
-            f"Unsupported --demo-study '{demo_study}'. Choose 'rich-vs-lazy' or 'rnn-vs-ssm'."
+            "Both MODEL_A and MODEL_B must be provided together, or omit both to run --demo-study."
         )
         raise typer.Exit(code=1)
 
-    study_name: DemoStudyName = "rich-vs-lazy" if demo_study == "rich-vs-lazy" else "rnn-vs-ssm"
-    report = run_demo_study(
-        study_name,
-        probes=probes,
-        samples=samples,
-        seed=seed,
-        damping_eps=damping,
-    )
+    if model_a is not None and model_b is not None:
+        try:
+            parsed_layers = _parse_layer_list(layers)
+            policy = SafeLoadPolicy(
+                use_safetensors=not allow_unsafe_pickle,
+                weights_only=not allow_unsafe_pickle,
+                trust_remote_code=trust_remote_code,
+                allow_unsafe_pickle=allow_unsafe_pickle,
+            )
+            spec_a = HFModelSpec(repo_or_path=model_a, policy=policy)
+            spec_b = HFModelSpec(
+                repo_or_path=model_b,
+                lora_adapter=lora_b,
+                quantize_nf4=quantize_b is QuantizeChoice.NF4,
+                policy=policy,
+            )
+            engine_mode: AdapterEngineMode = (
+                "continuous"
+                if engine is EngineChoice.CONTINUOUS
+                else "statistical"
+                if engine is EngineChoice.STATISTICAL
+                else "auto"
+            )
+            report = diff_hf_models(
+                spec_a,
+                spec_b,
+                engine=engine_mode,
+                layer_names=parsed_layers,
+                probes=probes,
+                samples=samples,
+                seed=seed,
+                damping_eps=damping,
+            )
+        except (ImportError, UnsafeCheckpointError, ValueError, KeyError) as exc:
+            _err_console.print(f"ManifoldDiff failed: {exc}")
+            raise typer.Exit(code=1) from exc
+    else:
+        if demo_study not in ("rich-vs-lazy", "rnn-vs-ssm"):
+            _err_console.print(
+                f"Unsupported --demo-study '{demo_study}'. Choose 'rich-vs-lazy' or 'rnn-vs-ssm'."
+            )
+            raise typer.Exit(code=1)
+
+        study_name: DemoStudyName = "rich-vs-lazy" if demo_study == "rich-vs-lazy" else "rnn-vs-ssm"
+        report = run_demo_study(
+            study_name,
+            probes=probes,
+            samples=samples,
+            seed=seed,
+            damping_eps=damping,
+        )
+
     layers_path, _, summary_path = write_report_parquet(report, out)
     if html:
         write_html_report(report, out / "report.html")
