@@ -1,0 +1,7 @@
+"""ManifoldDiff: Intrinsic geometry git diff for neural checkpoints, LoRAs & quantized models."""
+
+from __future__ import annotations
+
+__all__ = ["__version__"]
+
+__version__ = "0.1.0"

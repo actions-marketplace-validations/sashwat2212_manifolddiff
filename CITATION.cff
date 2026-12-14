@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use ManifoldDiff in your research or engineering benchmarks, please cite it alongside arXiv:2603.28764."
+title: "ManifoldDiff: Intrinsic Geometry Git Diff for Neural Checkpoints, LoRAs & Quantized Models"
+version: "0.1.0"
+date-released: "2026-12-28"
+license: "Apache-2.0"
+repository-code: "https://github.com/sashwat2212/manifolddiff"
+authors:
+  - family-names: "Sinha"
+    given-names: "Sashwat"
+references:
+  - type: conference-paper
+    title: "Geometry-Aware Similarity Metrics for Neural Representations on Riemannian and Statistical Manifolds"
+    authors:
+      - family-names: "Cayco-Gajic"
+        given-names: "N. Alex"
+      - family-names: "Pellegrino"
+        given-names: "Arthur"
+    collection-title: "Advances in Neural Information Processing Systems (NeurIPS)"
+    year: 2026
+    identifiers:
+      - type: other
+        value: "arXiv:2603.28764"

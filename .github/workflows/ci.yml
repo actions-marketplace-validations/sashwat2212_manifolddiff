@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python-quality:
+    name: Python Strict Gate (3.12)
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # astral-sh/setup-uv v5.4.2
+      - uses: astral-sh/setup-uv@a5368b077e3d420c457b377052f46a908090963b
+        with:
+          enable-cache: true
+
+      - name: Install Python and dependencies
+        run: uv sync --all-groups --frozen
+
+      - name: Ruff format & lint
+        run: |
+          uv run ruff format --check .
+          uv run ruff check .
+
+      - name: Strict type checking (pyright + ty)
+        run: |
+          uv run pyright
+          uv run ty check src/
+
+      - name: Test suite
+        run: uv run pytest -q

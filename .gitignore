@@ -1,0 +1,41 @@
+# Secrets & environment
+.env
+.env.*
+!.env.example
+
+# Python & virtual environments
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Frontend & Cloudflare
+ui/node_modules/
+ui/dist/
+edge/node_modules/
+edge/.wrangler/
+ui/.wrangler/
+
+# Local cockpit task graph & temporary reports
+.beads/
+.ai/
+reports/
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.parquet
+!ui/public/data/**/*.parquet
+
+# OS
+.DS_Store
+Thumbs.db
