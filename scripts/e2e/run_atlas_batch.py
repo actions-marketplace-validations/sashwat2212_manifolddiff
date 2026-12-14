@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
+import importlib
+import inspect
 import json
 import logging
 import os
@@ -15,12 +18,13 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 import torch
 from torch import nn
 
 from manifolddiff.api import DiffConfig, diff_modules, run_demo_study
+from manifolddiff.hf_adapter import HFModelSpec, diff_hf_models, load_hf_model
 from manifolddiff.io.atlas_builder import build_atlas_bundle
 from manifolddiff.io.parquet_io import write_report_parquet
 from scripts.e2e.e2e_killswitch import (
@@ -43,6 +47,14 @@ logger = logging.getLogger(__name__)
 DINOV3_MODEL_ID: Final[str] = "facebook/dinov3-vitb16-pretrain-lvd1689m"
 DINOV2_FALLBACK_ID: Final[str] = "facebook/dinov2-base"
 CONVNEXT_MODEL_ID: Final[str] = "facebook/convnext-base-224"
+QWEN_BASE_MODEL_ID: Final[str] = "Qwen/Qwen2.5-3B"
+QWEN_INSTRUCT_MODEL_ID: Final[str] = "Qwen/Qwen2.5-3B-Instruct"
+_SYNTHETIC_LORA_MARKER: Final[str] = "peft-lora-r16"
+_DEFAULT_LIVE_PROBES: Final[int] = 16
+_DEFAULT_LIVE_SAMPLES: Final[int] = 16
+_DEFAULT_LIVE_MAX_LAYERS: Final[int] = 8
+_DEFAULT_LIVE_SEQ_LEN: Final[int] = 64
+_DEFAULT_LORA_RANK: Final[int] = 16
 
 FLAGSHIP_STUDY_IDS: Final[tuple[str, ...]] = (
     "paper-repro-rich-vs-lazy",
@@ -420,7 +432,224 @@ def _run_dry_instruct_study(seed: int) -> DiffReport:
     )
 
 
-def _run_study(study_id: str, *, dry_run: bool, seed: int) -> DiffReport:
+@dataclass(frozen=True, slots=True)
+class _LiveStudyOptions:
+    """Execution parameters for live Hugging Face GPU studies."""
+
+    probes: int = _DEFAULT_LIVE_PROBES
+    samples: int = _DEFAULT_LIVE_SAMPLES
+    max_layers: int = _DEFAULT_LIVE_MAX_LAYERS
+    seq_len: int = _DEFAULT_LIVE_SEQ_LEN
+    lora_adapter: str | None = None
+    model_loader: Callable[..., nn.Module] | None = None
+
+
+def _call_loader(
+    loader: Callable[..., nn.Module],
+    spec: HFModelSpec,
+    *,
+    task: str,
+) -> nn.Module:
+    if loader is load_hf_model:
+        resolved_task = (
+            "causal-lm" if task == "causal-lm" else "vision" if task == "vision" else "auto"
+        )
+        return load_hf_model(spec, task=resolved_task)
+    try:
+        params = inspect.signature(loader).parameters
+    except (TypeError, ValueError):
+        return loader(spec)
+    has_var_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+    if has_var_kw or "task" in params:
+        return loader(spec, task=task)
+    return loader(spec)
+
+
+def _apply_deterministic_lora(
+    model: nn.Module,
+    *,
+    rank: int,
+    seed: int,
+    allow_linear_fallback: bool,
+) -> nn.Module:
+    """Attach a deterministic rank-r PEFT LoRA adapter (or linear fallback in test mode)."""
+    try:
+        peft_mod = importlib.import_module("peft")
+    except ModuleNotFoundError as exc:
+        if not allow_linear_fallback:
+            msg = (
+                "Applying deterministic PEFT LoraConfig(r=16) requires optional dependency 'peft'. "
+                "Install with: uv sync --extra hf --extra quant"
+            )
+            raise ImportError(msg) from exc
+        cloned = copy.deepcopy(model)
+        gen = torch.Generator(device="cpu").manual_seed(seed)
+        with torch.no_grad():
+            for name, mod in cloned.named_modules():
+                if isinstance(mod, nn.Linear) and not name.endswith("lm_head"):
+                    out_f, in_f = mod.weight.shape
+                    eff_rank = min(rank, out_f, in_f)
+                    lora_a = torch.randn((eff_rank, in_f), generator=gen, dtype=torch.float32) * (
+                        0.15 / (eff_rank**0.5)
+                    )
+                    lora_b = (
+                        torch.randn((out_f, eff_rank), generator=gen, dtype=torch.float32) * 0.15
+                    )
+                    delta = (lora_b @ lora_a).to(device=mod.weight.device, dtype=mod.weight.dtype)
+                    mod.weight.add_(delta)
+        cloned.eval()
+        return cloned
+
+    lora_config_cls = cast("Callable[..., object]", peft_mod.LoraConfig)
+    get_peft_model = cast(
+        "Callable[[nn.Module, object], nn.Module]",
+        peft_mod.get_peft_model,
+    )
+    linear_leaf_names = {
+        name.rsplit(".", maxsplit=1)[-1]
+        for name, mod in model.named_modules()
+        if isinstance(mod, nn.Linear) and not name.endswith("lm_head")
+    }
+    preferred = [t for t in ("q_proj", "v_proj") if t in linear_leaf_names]
+    target_modules = preferred or sorted(linear_leaf_names)[:2]
+    if not target_modules:
+        msg = "Cannot attach deterministic PEFT LoRA: model has no non-lm_head nn.Linear layers."
+        raise ValueError(msg)
+
+    lora_cfg = lora_config_cls(
+        r=rank,
+        lora_alpha=rank * 2,
+        target_modules=target_modules,
+        lora_dropout=0.0,
+        bias="none",
+    )
+    peft_model = get_peft_model(model, lora_cfg)
+    gen = torch.Generator(device="cpu").manual_seed(seed)
+    with torch.no_grad():
+        for name, param in peft_model.named_parameters():
+            if "lora_B" in name:
+                noise = torch.randn(param.shape, generator=gen, dtype=torch.float32) * 0.02
+                param.copy_(noise.to(device=param.device, dtype=param.dtype))
+    peft_model.eval()
+    return peft_model
+
+
+def _run_live_vision_study(seed: int, opts: _LiveStudyOptions) -> DiffReport:
+    model_a, model_b = resolve_vision_pair(os.environ.get("HF_TOKEN"))
+    return diff_hf_models(
+        HFModelSpec(repo_or_path=model_a),
+        HFModelSpec(repo_or_path=model_b),
+        engine="continuous",
+        max_layers=opts.max_layers,
+        probes=opts.probes,
+        samples=opts.samples,
+        seed=seed,
+        study_id="vision-vit-vs-convnext",
+        title="Vision Inductive Geometry: ViT vs. ConvNeXt",
+        description=f"Continuous pullback geometry comparing {model_a} against {model_b}.",
+        model_loader=opts.model_loader,
+    )
+
+
+def _run_live_instruct_study(seed: int, opts: _LiveStudyOptions) -> DiffReport:
+    return diff_hf_models(
+        HFModelSpec(repo_or_path=QWEN_BASE_MODEL_ID),
+        HFModelSpec(repo_or_path=QWEN_INSTRUCT_MODEL_ID),
+        engine="statistical",
+        max_layers=opts.max_layers,
+        probes=opts.probes,
+        samples=opts.samples,
+        seq_len=opts.seq_len,
+        seed=seed,
+        study_id="qwen3b-base-vs-instruct",
+        title="Qwen2.5-3B Base vs. Instruct Alignment",
+        description="Statistical Fisher-Rao pullback mapping post-training alignment shifts.",
+        model_loader=opts.model_loader,
+    )
+
+
+def _run_live_nf4_study(seed: int, opts: _LiveStudyOptions) -> DiffReport:
+    return diff_hf_models(
+        HFModelSpec(repo_or_path=QWEN_BASE_MODEL_ID, dtype="bfloat16"),
+        HFModelSpec(repo_or_path=QWEN_BASE_MODEL_ID, quantize_nf4=True, dtype="bfloat16"),
+        engine="statistical",
+        max_layers=opts.max_layers,
+        probes=opts.probes,
+        samples=opts.samples,
+        seq_len=opts.seq_len,
+        seed=seed,
+        study_id="qwen3b-bf16-vs-nf4",
+        title="Qwen2.5-3B BF16 vs. NF4 Quantization Warp",
+        description=(
+            "Statistical Fisher-Rao pullback comparing BF16 vs. bitsandbytes NF4 "
+            "with CentralFDBackend auto-routing."
+        ),
+        model_loader=opts.model_loader,
+    )
+
+
+def _run_live_lora_study(seed: int, opts: _LiveStudyOptions) -> DiffReport:
+    base_spec = HFModelSpec(repo_or_path=QWEN_BASE_MODEL_ID)
+    if opts.lora_adapter is not None:
+        lora_spec = HFModelSpec(repo_or_path=QWEN_BASE_MODEL_ID, lora_adapter=opts.lora_adapter)
+        return diff_hf_models(
+            base_spec,
+            lora_spec,
+            engine="statistical",
+            max_layers=opts.max_layers,
+            probes=opts.probes,
+            samples=opts.samples,
+            seq_len=opts.seq_len,
+            seed=seed,
+            study_id="qwen3b-lora-rank-sweep",
+            title=f"Qwen2.5-3B Base vs. LoRA ({opts.lora_adapter})",
+            description="Statistical Fisher-Rao pullback comparing Base vs. PEFT LoRA adapter.",
+            model_loader=opts.model_loader,
+        )
+
+    lora_spec = HFModelSpec(
+        repo_or_path=QWEN_BASE_MODEL_ID,
+        lora_adapter=_SYNTHETIC_LORA_MARKER,
+    )
+    underlying_loader = load_hf_model if opts.model_loader is None else opts.model_loader
+
+    def _lora_loader(spec: HFModelSpec, *, task: str = "causal-lm") -> nn.Module:
+        if spec.lora_adapter == _SYNTHETIC_LORA_MARKER:
+            loaded_base = _call_loader(underlying_loader, base_spec, task=task)
+            return _apply_deterministic_lora(
+                loaded_base,
+                rank=_DEFAULT_LORA_RANK,
+                seed=seed,
+                allow_linear_fallback=opts.model_loader is not None,
+            )
+        return _call_loader(underlying_loader, spec, task=task)
+
+    return diff_hf_models(
+        base_spec,
+        lora_spec,
+        engine="statistical",
+        max_layers=opts.max_layers,
+        probes=opts.probes,
+        samples=opts.samples,
+        seq_len=opts.seq_len,
+        seed=seed,
+        study_id="qwen3b-lora-rank-sweep",
+        title="Qwen2.5-3B Base vs. LoRA Rank-16 Sweep",
+        description=(
+            "Statistical Fisher-Rao pullback comparing Base vs. "
+            "deterministic PEFT LoraConfig(r=16)."
+        ),
+        model_loader=_lora_loader,
+    )
+
+
+def _run_study(
+    study_id: str,
+    *,
+    dry_run: bool,
+    seed: int,
+    live_opts: _LiveStudyOptions | None = None,
+) -> DiffReport:
     if study_id == "paper-repro-rich-vs-lazy":
         return run_demo_study(
             "rich-vs-lazy",
@@ -448,12 +677,17 @@ def _run_study(study_id: str, *, dry_run: bool, seed: int) -> DiffReport:
         msg = f"Unknown study_id: {study_id!r}"
         raise ValueError(msg)
 
-    msg = (
-        f"Full GPU execution for {study_id!r} requires CUDA + optional Hugging Face extras "
-        "(`uv sync --extra hf --extra quant --extra triton --extra e2e`). "
-        "Run with --dry-run on Apple M5 / CPU first."
-    )
-    raise RuntimeError(msg)
+    opts = live_opts if live_opts is not None else _LiveStudyOptions()
+    live_dispatch: dict[str, Callable[[int, _LiveStudyOptions], DiffReport]] = {
+        "vision-vit-vs-convnext": _run_live_vision_study,
+        "qwen3b-lora-rank-sweep": _run_live_lora_study,
+        "qwen3b-bf16-vs-nf4": _run_live_nf4_study,
+        "qwen3b-base-vs-instruct": _run_live_instruct_study,
+    }
+    if study_id in live_dispatch:
+        return live_dispatch[study_id](seed, opts)
+    msg = f"Unknown study_id: {study_id!r}"
+    raise ValueError(msg)
 
 
 def _build_killswitch_config(*, dry_run: bool) -> E2EKillSwitchConfig | None:
@@ -474,11 +708,11 @@ def _build_killswitch_config(*, dry_run: bool) -> E2EKillSwitchConfig | None:
 def _sync_directory(
     directory: Path,
     *,
-    r2_prefix: str,
+    r2_prefix: str | None,
     hf_repo: str | None,
     dry_run: bool,
 ) -> tuple[list[str], str | None]:
-    keys = upload_dir_to_r2(directory, r2_prefix, dry_run=dry_run)
+    keys = upload_dir_to_r2(directory, r2_prefix, dry_run=dry_run) if r2_prefix else []
     hf_msg: str | None = None
     if hf_repo:
         hf_msg = upload_dir_to_hf(directory, hf_repo, dry_run=dry_run)
@@ -491,9 +725,15 @@ def run_batch(  # noqa: C901, PLR0912, PLR0913, PLR0915
     study_ids: Sequence[str] = FLAGSHIP_STUDY_IDS,
     dry_run: bool = False,
     seed: int = 42,
-    r2_prefix: str = "manifolddiff-atlas",
+    r2_prefix: str | None = "manifolddiff-atlas",
     hf_repo: str | None = None,
     allow_poweroff_fallback: bool = True,
+    lora_adapter: str | None = None,
+    model_loader: Callable[..., nn.Module] | None = None,
+    probes: int = _DEFAULT_LIVE_PROBES,
+    samples: int = _DEFAULT_LIVE_SAMPLES,
+    max_layers: int = _DEFAULT_LIVE_MAX_LAYERS,
+    seq_len: int = _DEFAULT_LIVE_SEQ_LEN,
 ) -> BatchRunSummary:
     """Run flagship ManifoldDiff studies with atomic per-study checkpoints & kill-switch."""
     t0 = time.perf_counter()
@@ -501,6 +741,16 @@ def run_batch(  # noqa: C901, PLR0912, PLR0913, PLR0915
     if unknown:
         msg = f"Unknown flagship study ID(s): {', '.join(unknown)}"
         raise ValueError(msg)
+
+    live_opts = _LiveStudyOptions(
+        probes=probes,
+        samples=samples,
+        max_layers=max_layers,
+        seq_len=seq_len,
+        lora_adapter=lora_adapter,
+        model_loader=model_loader,
+    )
+    clean_r2_prefix = r2_prefix.rstrip("/") if r2_prefix else None
 
     reports_root = out_dir / "reports"
     atlas_dir = out_dir / "atlas"
@@ -548,7 +798,7 @@ def run_batch(  # noqa: C901, PLR0912, PLR0913, PLR0915
                 continue
 
             logger.info("Running study %s (dry_run=%s, seed=%d)...", study_id, dry_run, seed)
-            report = _run_study(study_id, dry_run=dry_run, seed=seed)
+            report = _run_study(study_id, dry_run=dry_run, seed=seed, live_opts=live_opts)
             write_report_parquet(report, study_dir)
             _write_completion_marker(study_dir, study_id, dry_run=dry_run)
             completed_studies.append(study_id)
@@ -556,7 +806,7 @@ def run_batch(  # noqa: C901, PLR0912, PLR0913, PLR0915
 
             keys, hf_msg = _sync_directory(
                 study_dir,
-                r2_prefix=f"{r2_prefix.rstrip('/')}/reports/{study_id}",
+                r2_prefix=f"{clean_r2_prefix}/reports/{study_id}" if clean_r2_prefix else None,
                 hf_repo=hf_repo,
                 dry_run=dry_run,
             )
@@ -573,7 +823,7 @@ def run_batch(  # noqa: C901, PLR0912, PLR0913, PLR0915
                 verify_sha256sums(study_atlas_dir / "SHA256SUMS.txt", study_atlas_dir)
             keys, hf_msg = _sync_directory(
                 atlas_dir,
-                r2_prefix=f"{r2_prefix.rstrip('/')}/atlas",
+                r2_prefix=f"{clean_r2_prefix}/atlas" if clean_r2_prefix else None,
                 hf_repo=hf_repo,
                 dry_run=dry_run,
             )
@@ -588,7 +838,7 @@ def run_batch(  # noqa: C901, PLR0912, PLR0913, PLR0915
             try:
                 keys, hf_msg = _sync_directory(
                     reports_root,
-                    r2_prefix=f"{r2_prefix.rstrip('/')}/checkpoint-final",
+                    r2_prefix=f"{clean_r2_prefix}/checkpoint-final" if clean_r2_prefix else None,
                     hf_repo=hf_repo,
                     dry_run=dry_run,
                 )
@@ -659,6 +909,12 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="Optional Hugging Face dataset repo ID (e.g. user/manifolddiff-atlas).",
     )
     parser.add_argument(
+        "--lora-adapter",
+        type=str,
+        default=None,
+        help="Optional PEFT LoRA adapter repo/path for qwen3b-lora-rank-sweep.",
+    )
+    parser.add_argument(
         "--no-poweroff-fallback",
         action="store_true",
         help="Disable Layer-2 `sudo -n poweroff` fallback if Layer-1 E2E API fails.",
@@ -677,6 +933,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         r2_prefix=str(args.r2_prefix),
         hf_repo=args.hf_repo,
         allow_poweroff_fallback=not bool(args.no_poweroff_fallback),
+        lora_adapter=args.lora_adapter,
     )
     print(
         f"Batch finished in {summary.elapsed_s:.2f}s | "

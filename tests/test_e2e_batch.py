@@ -7,9 +7,12 @@ import http.server
 import json
 import threading
 import time
-from typing import TYPE_CHECKING
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
+import torch
+from torch import nn
 
 from manifolddiff.io.parquet_io import read_report_parquet
 from manifolddiff.io.schema import AtlasManifest
@@ -27,6 +30,8 @@ from scripts.e2e.run_atlas_batch import (
     DINOV2_FALLBACK_ID,
     DINOV3_MODEL_ID,
     FLAGSHIP_STUDY_IDS,
+    QWEN_BASE_MODEL_ID,
+    QWEN_INSTRUCT_MODEL_ID,
     resolve_vision_pair,
     run_batch,
 )
@@ -35,6 +40,8 @@ from scripts.e2e.run_atlas_batch import main as batch_main
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
+
+    from manifolddiff.hf_adapter import HFModelSpec
 
 type MockServerFactory = Callable[[list[int]], tuple[str, _MockE2EServerState]]
 
@@ -332,3 +339,188 @@ def test_benchmark_triton_dry_run_parity_and_outputs(tmp_path: Path) -> None:
     assert payload["vocab_size"] > 0
     md_text = md_out.read_text(encoding="utf-8")
     assert "Fisher-Rao" in md_text
+
+
+class _LiveFakeBlock(nn.Module):
+    def __init__(self, d_model: int, seed: int) -> None:
+        super().__init__()
+        gen = torch.Generator().manual_seed(seed)
+        self.norm = nn.LayerNorm(d_model)
+        self.q_proj = nn.Linear(d_model, d_model)
+        self.v_proj = nn.Linear(d_model, d_model)
+        with torch.no_grad():
+            self.q_proj.weight.normal_(0.0, 0.25, generator=gen)
+            self.q_proj.bias.zero_()
+            self.v_proj.weight.normal_(0.0, 0.25, generator=gen)
+            self.v_proj.bias.zero_()
+
+    def forward(self, h: torch.Tensor) -> tuple[torch.Tensor, None]:
+        n = self.norm(h)
+        return (h + 0.3 * torch.tanh(self.q_proj(n) + self.v_proj(n)), None)
+
+
+class _LiveFakeQwenBackbone(nn.Module):
+    def __init__(self, d_model: int, seed: int) -> None:
+        super().__init__()
+        self.layers = nn.ModuleList([_LiveFakeBlock(d_model, seed + i) for i in range(3)])
+
+
+class _LiveFakeQwen(nn.Module):
+    def __init__(self, *, d_model: int = 12, vocab: int = 48, seed: int = 1) -> None:
+        super().__init__()
+        gen = torch.Generator().manual_seed(seed + 100)
+        self.config = SimpleNamespace(
+            hidden_size=d_model,
+            vocab_size=vocab,
+            architectures=["Qwen2ForCausalLM"],
+        )
+        self.model = _LiveFakeQwenBackbone(d_model, seed)
+        self.lm_head = nn.Linear(d_model, vocab, bias=False)
+        with torch.no_grad():
+            self.lm_head.weight.normal_(0.0, 0.2, generator=gen)
+
+    def get_output_embeddings(self) -> nn.Module:
+        return self.lm_head
+
+    def forward(
+        self,
+        inputs_embeds: torch.Tensor,
+        *,
+        use_cache: bool = False,
+    ) -> SimpleNamespace:
+        _ = use_cache
+        h = inputs_embeds
+        for layer in self.model.layers:
+            out = cast("tuple[torch.Tensor, None]", layer(h))
+            h = out[0]
+        return SimpleNamespace(logits=self.lm_head(h), last_hidden_state=h)
+
+
+class _LiveFakeViTEncoder(nn.Module):
+    def __init__(self, seed: int) -> None:
+        super().__init__()
+        gen = torch.Generator().manual_seed(seed)
+        layers: list[nn.Module] = []
+        for _ in range(3):
+            lin = nn.Linear(8, 8)
+            with torch.no_grad():
+                lin.weight.normal_(0.0, 0.25, generator=gen)
+                lin.bias.zero_()
+            layers.append(lin)
+        self.layer = nn.ModuleList(layers)
+
+
+class _LiveFakeViT(nn.Module):
+    def __init__(self, seed: int = 10) -> None:
+        super().__init__()
+        self.config = SimpleNamespace(image_size=12, num_channels=3)
+        self.stem = nn.Conv2d(3, 8, kernel_size=3, stride=3)
+        self.encoder = _LiveFakeViTEncoder(seed)
+
+    def forward(self, pixel_values: torch.Tensor) -> SimpleNamespace:
+        h = self.stem(pixel_values).flatten(2).transpose(1, 2)
+        for blk in self.encoder.layer:
+            proj = cast("torch.Tensor", blk(h))
+            h = h + 0.2 * torch.tanh(proj)
+        return SimpleNamespace(last_hidden_state=h)
+
+
+class _LiveFakeConvNeXtEncoder(nn.Module):
+    def __init__(self, seed: int) -> None:
+        super().__init__()
+        gen = torch.Generator().manual_seed(seed)
+        stages: list[nn.Module] = []
+        for _ in range(3):
+            conv = nn.Conv2d(8, 8, kernel_size=3, padding=1)
+            with torch.no_grad():
+                conv.weight.normal_(0.0, 0.25, generator=gen)
+            stages.append(conv)
+        self.stages = nn.ModuleList(stages)
+
+
+class _LiveFakeConvNeXt(nn.Module):
+    def __init__(self, seed: int = 20) -> None:
+        super().__init__()
+        self.config = SimpleNamespace(image_size=12, num_channels=3)
+        self.stem = nn.Conv2d(3, 8, kernel_size=2, stride=2)
+        self.encoder = _LiveFakeConvNeXtEncoder(seed)
+
+    def forward(self, pixel_values: torch.Tensor) -> SimpleNamespace:
+        h = self.stem(pixel_values)
+        for stage in self.encoder.stages:
+            proj = cast("torch.Tensor", stage(h))
+            h = h + 0.2 * torch.tanh(proj)
+        return SimpleNamespace(last_hidden_state=h)
+
+
+def test_run_batch_live_mode_executes_real_hf_studies_and_atlas(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    loaded_specs: list[HFModelSpec] = []
+
+    def _fake_model_loader(spec: HFModelSpec, *, task: str = "auto") -> nn.Module:
+        _ = task
+        loaded_specs.append(spec)
+        if spec.repo_or_path in (DINOV2_FALLBACK_ID, DINOV3_MODEL_ID):
+            return _LiveFakeViT(seed=10)
+        if spec.repo_or_path == CONVNEXT_MODEL_ID:
+            return _LiveFakeConvNeXt(seed=20)
+        if spec.repo_or_path == QWEN_INSTRUCT_MODEL_ID:
+            return _LiveFakeQwen(seed=77)
+        if spec.repo_or_path == QWEN_BASE_MODEL_ID and spec.quantize_nf4:
+            return _LiveFakeQwen(seed=55)
+        return _LiveFakeQwen(seed=11)
+
+    live_studies = (
+        "vision-vit-vs-convnext",
+        "qwen3b-base-vs-instruct",
+        "qwen3b-bf16-vs-nf4",
+        "qwen3b-lora-rank-sweep",
+    )
+    out_dir = tmp_path / "live_run"
+    summary = run_batch(
+        out_dir=out_dir,
+        study_ids=live_studies,
+        dry_run=False,
+        seed=42,
+        r2_prefix=None,
+        allow_poweroff_fallback=False,
+        model_loader=_fake_model_loader,
+        probes=4,
+        samples=4,
+        max_layers=3,
+        seq_len=3,
+    )
+
+    assert summary.dry_run is False
+    assert summary.preempted is False
+    assert summary.completed_studies == list(live_studies)
+    assert summary.atlas_manifest_path is not None
+    assert summary.atlas_manifest_path.is_file()
+    assert summary.verified_checksum_count >= len(live_studies) * 5 + 1
+
+    vision_report = read_report_parquet(
+        out_dir / "reports" / "vision-vit-vs-convnext" / "layers.parquet"
+    )
+    assert vision_report.provenance.engine == "continuous"
+    assert vision_report.max_msa_distance() > 0.0
+
+    instruct_report = read_report_parquet(
+        out_dir / "reports" / "qwen3b-base-vs-instruct" / "layers.parquet"
+    )
+    assert instruct_report.provenance.engine == "statistical"
+    assert instruct_report.max_msa_distance() > 0.0
+
+    nf4_report = read_report_parquet(out_dir / "reports" / "qwen3b-bf16-vs-nf4" / "layers.parquet")
+    assert nf4_report.provenance.engine == "statistical"
+    assert nf4_report.provenance.ad_backend == "central_fd"
+    assert all(layer.ad_backend == "central_fd" for layer in nf4_report.layers)
+
+    lora_report = read_report_parquet(
+        out_dir / "reports" / "qwen3b-lora-rank-sweep" / "layers.parquet"
+    )
+    assert lora_report.provenance.engine == "statistical"
+    assert lora_report.max_msa_distance() > 0.0
+    assert any(spec.quantize_nf4 for spec in loaded_specs)
