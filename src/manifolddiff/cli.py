@@ -7,7 +7,7 @@ import platform
 import sys
 from enum import StrEnum
 from importlib import metadata
-from pathlib import Path  # noqa: TC003
+from pathlib import Path
 from typing import Annotated
 
 import torch
@@ -16,13 +16,14 @@ from rich.console import Console
 from rich.table import Table
 
 from manifolddiff import __version__
+from manifolddiff.api import DemoStudyName, run_demo_study
 from manifolddiff.io.atlas_builder import (
     MAX_STATIC_ASSET_BYTES,
     AssetSizeLimitError,
     build_atlas_bundle,
 )
 from manifolddiff.io.html_report import write_html_report
-from manifolddiff.io.parquet_io import read_report_parquet
+from manifolddiff.io.parquet_io import read_report_parquet, write_report_parquet
 
 app = typer.Typer(
     name="manifolddiff",
@@ -79,6 +80,84 @@ def verify_env() -> None:
 def version() -> None:
     """Print ManifoldDiff version."""
     _console.print(f"manifolddiff {__version__}")
+
+
+@app.command("diff")
+def diff_command(  # noqa: PLR0913
+    *,
+    demo_study: Annotated[
+        str,
+        typer.Option(
+            "--demo-study",
+            help="Built-in arXiv:2603.28764 study to run: rich-vs-lazy or rnn-vs-ssm.",
+        ),
+    ] = "rich-vs-lazy",
+    probes: Annotated[
+        int,
+        typer.Option("--probes", min=2, max=128, help="Number of orthonormal tangent probes k."),
+    ] = 8,
+    samples: Annotated[
+        int,
+        typer.Option("--samples", min=2, help="Number of calibration samples N."),
+    ] = 16,
+    seed: Annotated[
+        int,
+        typer.Option("--seed", help="Deterministic RNG seed."),
+    ] = 42,
+    damping: Annotated[
+        float,
+        typer.Option("--damping", min=0.0, help="Scale-preserving Tikhonov damping epsilon."),
+    ] = 1e-5,
+    out: Annotated[
+        Path,
+        typer.Option("--out", help="Output directory for Parquet, JSON, and optional HTML."),
+    ] = Path("reports/diff"),
+    html: Annotated[
+        bool,
+        typer.Option("--html", help="Also emit a zero-CDN self-contained report.html."),
+    ] = False,
+    fail_on_msa_distance: Annotated[
+        float | None,
+        typer.Option(
+            "--fail-on-msa-distance",
+            min=0.0,
+            max=1.0,
+            help="Exit with code 2 if max layer msa_distance exceeds this threshold.",
+        ),
+    ] = None,
+) -> None:
+    """Run an intrinsic geometry diff and write Schema v1.0 Parquet/JSON artifacts."""
+    if demo_study not in ("rich-vs-lazy", "rnn-vs-ssm"):
+        _err_console.print(
+            f"Unsupported --demo-study '{demo_study}'. Choose 'rich-vs-lazy' or 'rnn-vs-ssm'."
+        )
+        raise typer.Exit(code=1)
+
+    study_name: DemoStudyName = "rich-vs-lazy" if demo_study == "rich-vs-lazy" else "rnn-vs-ssm"
+    report = run_demo_study(
+        study_name,
+        probes=probes,
+        samples=samples,
+        seed=seed,
+        damping_eps=damping,
+    )
+    layers_path, _, summary_path = write_report_parquet(report, out)
+    if html:
+        write_html_report(report, out / "report.html")
+
+    _console.print(
+        f"Wrote {report.study_id} ({len(report.layers)} layers, "
+        f"max d_SR={report.max_msa_distance():.4f}) -> {layers_path} & {summary_path}"
+    )
+
+    if fail_on_msa_distance is not None:
+        max_msa = report.max_msa_distance()
+        if max_msa > fail_on_msa_distance:
+            _err_console.print(
+                f"CI gate failed: max msa_distance {max_msa:.4f} > "
+                f"threshold {fail_on_msa_distance:.4f}."
+            )
+            raise typer.Exit(code=2)
 
 
 @app.command("inspect")
