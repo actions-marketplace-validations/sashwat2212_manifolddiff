@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import platform
 import sys
+from enum import StrEnum
 from importlib import metadata
+from pathlib import Path  # noqa: TC003
+from typing import Annotated
 
 import torch
 import typer
@@ -12,6 +16,13 @@ from rich.console import Console
 from rich.table import Table
 
 from manifolddiff import __version__
+from manifolddiff.io.atlas_builder import (
+    MAX_STATIC_ASSET_BYTES,
+    AssetSizeLimitError,
+    build_atlas_bundle,
+)
+from manifolddiff.io.html_report import write_html_report
+from manifolddiff.io.parquet_io import read_report_parquet
 
 app = typer.Typer(
     name="manifolddiff",
@@ -21,7 +32,22 @@ app = typer.Typer(
     ),
     no_args_is_help=True,
 )
+atlas_app = typer.Typer(
+    name="atlas",
+    help="Build static-web Model Geometry Atlas bundles.",
+    no_args_is_help=True,
+)
+app.add_typer(atlas_app, name="atlas")
+
 _console = Console()
+_err_console = Console(stderr=True)
+
+
+class ExportFormat(StrEnum):
+    """Supported report export formats."""
+
+    JSON = "json"
+    HTML = "html"
 
 
 def _triton_version() -> str:
@@ -53,3 +79,154 @@ def verify_env() -> None:
 def version() -> None:
     """Print ManifoldDiff version."""
     _console.print(f"manifolddiff {__version__}")
+
+
+@app.command("inspect")
+def inspect_report(
+    layers_parquet: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a Schema v1.0 layers.parquet report.",
+        ),
+    ],
+    *,
+    top: Annotated[
+        int | None,
+        typer.Option(
+            "--top",
+            min=1,
+            help="Show only the top-N most distorted layers (sorted by descending msa_distance).",
+        ),
+    ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit machine-readable JSON output for CI scripting."),
+    ] = False,
+    fail_on_msa_distance: Annotated[
+        float | None,
+        typer.Option(
+            "--fail-on-msa-distance",
+            min=0.0,
+            max=1.0,
+            help="Exit with code 2 if max layer msa_distance exceeds this threshold.",
+        ),
+    ] = None,
+) -> None:
+    """Inspect layerwise MSA, CKA, Divergence Gap, and Hilbert distance from a report."""
+    report = read_report_parquet(layers_parquet)
+    selected_layers = (
+        report.top_distorted_layers(count=top)
+        if top is not None
+        else sorted(report.layers, key=lambda rec: rec.layer_idx)
+    )
+
+    if json_output:
+        payload = {
+            "study_id": report.study_id,
+            "title": report.title,
+            "max_msa_distance": report.max_msa_distance(),
+            "mean_msa_distance": report.mean_msa_distance(),
+            "max_divergence_gap": report.max_divergence_gap(),
+            "layers": [rec.model_dump(mode="json") for rec in selected_layers],
+        }
+        typer.echo(json.dumps(payload, indent=2))
+    else:
+        table = Table(title=f"ManifoldDiff Inspect — {report.study_id}")
+        table.add_column("Idx", justify="right")
+        table.add_column("Layer", style="cyan")
+        table.add_column("MSA Dist", justify="right")
+        table.add_column("MSA Sim", justify="right")
+        table.add_column("CKA Lin", justify="right")
+        table.add_column("Div Gap", justify="right")
+        table.add_column("Hilbert", justify="right")
+        for rec in selected_layers:
+            table.add_row(
+                str(rec.layer_idx),
+                rec.layer_name,
+                f"{rec.msa_distance:.4f}",
+                f"{rec.msa_similarity:.4f}",
+                f"{rec.cka_linear:.4f}",
+                f"{rec.divergence_gap:+.4f}",
+                f"{rec.hilbert_distance:.4f}",
+            )
+        _console.print(table)
+
+    if fail_on_msa_distance is not None:
+        max_msa = report.max_msa_distance()
+        if max_msa > fail_on_msa_distance:
+            _err_console.print(
+                f"CI gate failed: max msa_distance {max_msa:.4f} > "
+                f"threshold {fail_on_msa_distance:.4f}."
+            )
+            raise typer.Exit(code=2)
+
+
+@app.command("export")
+def export_report(
+    layers_parquet: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a Schema v1.0 layers.parquet report.",
+        ),
+    ],
+    export_format: Annotated[
+        ExportFormat,
+        typer.Option("--format", case_sensitive=False, help="Output format: json or html."),
+    ],
+    out: Annotated[
+        Path,
+        typer.Option("--out", help="Destination file path."),
+    ],
+) -> None:
+    """Export a saved Parquet report as standalone JSON or zero-CDN HTML."""
+    report = read_report_parquet(layers_parquet)
+    if export_format is ExportFormat.HTML:
+        written = write_html_report(report, out)
+    else:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(report.model_dump_json(indent=2) + "\n", encoding="utf-8")
+        written = out
+    _console.print(f"Exported {export_format.value} report to {written}")
+
+
+@atlas_app.command("build")
+def atlas_build(
+    report_dirs: Annotated[
+        list[Path],
+        typer.Argument(
+            exists=True,
+            file_okay=False,
+            dir_okay=True,
+            readable=True,
+            help="One or more ManifoldDiff report directories containing layers.parquet.",
+        ),
+    ],
+    out: Annotated[
+        Path,
+        typer.Option("--out", help="Output directory for the static-web Atlas bundle."),
+    ],
+    max_bytes: Annotated[
+        int,
+        typer.Option(
+            "--max-bytes",
+            min=1,
+            help="Hard per-file byte limit (default 20 MiB for Cloudflare Static Assets).",
+        ),
+    ] = MAX_STATIC_ASSET_BYTES,
+) -> None:
+    """Compile report directories into a static-web Atlas bundle with SHA-256 sums."""
+    try:
+        manifest = build_atlas_bundle(report_dirs, out, max_bytes=max_bytes)
+    except AssetSizeLimitError as exc:
+        _err_console.print(f"Atlas build failed: {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _console.print(
+        f"Built Atlas bundle with {manifest.study_count} studies at {out / 'manifest.json'}"
+    )
