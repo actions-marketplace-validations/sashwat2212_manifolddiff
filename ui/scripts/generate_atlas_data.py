@@ -88,10 +88,11 @@ def build_rich_vs_lazy(seed: int = 42) -> DiffReport:
         seed=seed,
         damping_eps=1e-5,
         study_id="paper-repro-rich-vs-lazy",
-        title="Rich vs. Lazy Training Regime (arXiv:2603.28764 §3.1)",
+        title="Rich vs. Lazy Training Regime (arXiv:2603.28764 Reproduction)",
         description=(
-            "Intrinsic Riemannian pullback divergence between feature-learning (rich) "
-            "and kernel-regime (lazy) 6-layer residual MLPs trained on a nonlinear quadratic task."
+            "Exact arXiv:2603.28764 §3.1 reproduction: intrinsic Riemannian pullback divergence "
+            "between feature-learning (rich) and kernel-regime (lazy) 6-layer residual MLPs "
+            "trained on a nonlinear quadratic task."
         ),
         model_a_id="mlp-rich-6L",
         model_b_id="mlp-lazy-6L",
@@ -161,10 +162,11 @@ def build_rnn_vs_ssm(seed: int = 43) -> DiffReport:
         seed=seed,
         damping_eps=1e-5,
         study_id="paper-repro-rnn-vs-ssm",
-        title="Continuous GRU vs. Diagonal Linear SSM (arXiv:2603.28764 §3.2)",
+        title="Continuous GRU vs. Diagonal Linear SSM (arXiv:2603.28764 Reproduction)",
         description=(
-            "Pullback geometry comparison across 4 stacked sequence layers between a gated "
-            "nonlinear GRU and a diagonal rotational-damped Linear State Space Model."
+            "Exact arXiv:2603.28764 §3.2 reproduction: pullback geometry comparison across 4 "
+            "stacked sequence layers between a gated nonlinear GRU and a diagonal "
+            "rotational-damped Linear State Space Model."
         ),
         model_a_id="gru-stacked-4L",
         model_b_id="s4d-lru-stacked-4L",
@@ -259,10 +261,11 @@ def build_vision_vit_vs_convnext(seed: int = 44) -> DiffReport:
         seed=seed,
         damping_eps=1e-5,
         study_id="vision-vit-vs-convnext",
-        title="Vision ViT Self-Attention vs. ConvNeXt Depthwise-Conv (8 Layers)",
+        title="Vision ViT vs. ConvNeXt Depthwise-Conv (Local Reference Proxy)",
         description=(
-            "Engine A continuous pullback comparison contrasting global multi-head self-attention "
-            "inductive geometry against local depthwise convolutional blocks across 8 patch layers."
+            "Local Reference Proxy (8-layer PyTorch reference tower; E2E ImageNet A100 run "
+            "pending): Engine A continuous pullback comparison contrasting global multi-head "
+            "self-attention inductive geometry against local depthwise convolutional blocks."
         ),
         model_a_id="vit-patch-8L",
         model_b_id="convnext-dw-8L",
@@ -430,10 +433,11 @@ def build_lora_rank_sweep(seed: int = 45) -> DiffReport:
         damping_eps=1e-5,
         chunk_size=128,
         study_id="qwen3b-lora-rank-sweep",
-        title="Residual Transformer Base vs. LoRA Adapter (r=16, Fisher-Rao)",
+        title="Residual Transformer Base vs. LoRA r=16 (Local Reference Proxy)",
         description=(
-            "Engine B Fisher-Rao statistical pullback diff across 8 residual transformer blocks "
-            "comparing a frozen base checkpoint against a rank-16 LoRA adapter."
+            "Local Reference Proxy (8-layer PyTorch residual transformer; E2E Qwen2.5-3B Spot "
+            "A100 run pending): Engine B Fisher-Rao statistical pullback diff comparing a frozen "
+            "base checkpoint against a rank-16 LoRA adapter."
         ),
         model_a_id="transformer-base-8L",
         model_b_id="transformer-lora-r16-8L",
@@ -472,11 +476,12 @@ def build_bf16_vs_nf4(seed: int = 46) -> DiffReport:
         damping_eps=1e-5,
         chunk_size=128,
         study_id="qwen3b-bf16-vs-nf4",
-        title="Transformer FP32/BF16 vs. NF4 4-bit Quantization (CKA Mirage)",
+        title="Transformer BF16 vs. NF4 4-bit CKA Mirage (Local Reference Proxy)",
         description=(
-            "Engine B Central-FD + Fisher-Rao pullback demonstrating the headline CKA Mirage: "
-            "Linear CKA remains near-identical (>0.94) while intrinsic MSA exposes sharp "
-            "mid-layer anisotropic Jacobian collapse under 4-bit NF4 quantization."
+            "Local Reference Proxy (8-layer PyTorch residual transformer; E2E Qwen2.5-3B Spot "
+            "A100 run pending): Engine B Central-FD + Fisher-Rao pullback demonstrating the "
+            "CKA Mirage where Linear CKA stays >0.94 while intrinsic MSA exposes sharp mid-layer "
+            "anisotropic Jacobian collapse under 4-bit NF4 quantization."
         ),
         model_a_id="transformer-bf16-8L",
         model_b_id="transformer-nf4-4bit-8L",

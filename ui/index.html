@@ -1,21 +1,29 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ManifoldDiff — 3D Model Geometry Atlas (Python / PyTorch / Triton · MSA)</title>
+    <title>ManifoldDiff — Model Geometry Atlas (Python / PyTorch / Triton · MSA)</title>
     <meta
       name="description"
-      content="ManifoldDiff (Python / PyTorch / Triton): interactive 3D Model Geometry Atlas comparing intrinsic Riemannian pullback Metric Similarity Analysis (MSA, NeurIPS 2026 Best Paper arXiv:2603.28764) against extrinsic CKA."
+      content="ManifoldDiff (Python / PyTorch / Triton): interactive 3D Model Geometry Atlas comparing intrinsic Riemannian pullback Metric Similarity Analysis (MSA, arXiv:2603.28764) against extrinsic CKA."
     />
-    <meta property="og:title" content="ManifoldDiff — 3D Model Geometry Atlas (Python / PyTorch / Triton)" />
+    <meta property="og:title" content="ManifoldDiff — Model Geometry Atlas (Python / PyTorch / Triton)" />
     <meta
       property="og:description"
-      content="Interactive 3D Riemannian pullback geometry observatory exposing the CKA Mirage across quantized, LoRA, vision, and sequence neural checkpoints."
+      content="Interactive 3D Riemannian pullback geometry workbench exposing the CKA Mirage across quantized, LoRA, vision, and sequence neural checkpoints."
     />
-    <meta name="theme-color" content="#070b14" />
+    <meta name="theme-color" content="#09090b" />
+    <script>
+      try {
+        var saved = window.localStorage.getItem('manifolddiff-theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    </script>
   </head>
-  <body class="bg-[#070b14] text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-100">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

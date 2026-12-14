@@ -1,23 +1,42 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, AlertTriangle, Sparkles } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowRight, Check, Copy, Download } from 'lucide-react';
 import { DropReportZone } from './components/DropReportZone';
 import { HeaderBar } from './components/HeaderBar';
 import { LayerTelemetry } from './components/LayerTelemetry';
 import { ManifoldCanvas3D } from './components/ManifoldCanvas3D';
 import { SqlExplorerDrawer } from './components/SqlExplorerDrawer';
+import { StudyRail } from './components/StudyRail';
 import { SubmitManifestModal } from './components/SubmitManifestModal';
+import { Badge } from './components/ui/Badge';
+import { Button } from './components/ui/Button';
 import { parseMeshBin } from './lib/meshParser';
-import { buildAtlasPermalink, parseAtlasUrlState } from './lib/urlState';
+import { buildAtlasPermalink, downloadSvgElement, parseAtlasUrlState } from './lib/urlState';
 import {
   atlasManifestSchema,
+  classifyStudyProvenance,
   studySummarySchema,
   type AtlasManifest,
   type ColorPalette,
   type LoadedStudyData,
+  type ThemeMode,
   type ViewMode,
 } from './types/atlas';
 
 const PREFERRED_DEFAULT_STUDY = 'qwen3b-bf16-vs-nf4';
+const THEME_STORAGE_KEY = 'manifolddiff-theme';
+
+function loadInitialTheme(): ThemeMode {
+  if (typeof window === 'undefined') return 'dark';
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') {
+      return saved;
+    }
+  } catch {
+    // Ignore storage access restrictions
+  }
+  return 'dark';
+}
 
 export default function App() {
   const initialUrl = useMemo(
@@ -25,6 +44,7 @@ export default function App() {
     [],
   );
 
+  const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
   const [manifest, setManifest] = useState<AtlasManifest | null>(null);
   const [activeStudyId, setActiveStudyId] = useState<string>(
     initialUrl.studyId ?? PREFERRED_DEFAULT_STUDY,
@@ -37,10 +57,25 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [dropZoneOpen, setDropZoneOpen] = useState<boolean>(false);
   const [submitModalOpen, setSubmitModalOpen] = useState<boolean>(false);
+  const [copiedPermalink, setCopiedPermalink] = useState<boolean>(false);
 
-  // In-memory Tier-0 cache so switching across the 5 flagship studies is instant
   const tier0CacheRef = useRef<Map<string, LoadedStudyData>>(new Map());
   const appliedInitialLayerRef = useRef<boolean>(false);
+  const dualChartRef = useRef<SVGSVGElement | null>(null);
+
+  // Sync theme attribute, meta theme-color, and localStorage
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#09090b' : '#fafafa');
+    }
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage access restrictions
+    }
+  }, [theme]);
 
   // Tier-0 Step 1: Load ONLY /data/manifest.json (zero WASM!)
   useEffect(() => {
@@ -55,7 +90,6 @@ export default function App() {
         const parsed = atlasManifestSchema.parse(raw);
         if (cancelled) return;
 
-        // Order flagship studies with headline BF16 vs NF4 first
         const preferredOrder = [
           'qwen3b-bf16-vs-nf4',
           'qwen3b-lora-rank-sweep',
@@ -102,7 +136,9 @@ export default function App() {
         setLoadedStudy(cached);
         setLoading(false);
         setError(null);
-        setSelectedLayerIdx((prev) => Math.min(prev, Math.max(cached.summary.layers.length - 1, 0)));
+        setSelectedLayerIdx((prev) =>
+          Math.min(prev, Math.max(cached.summary.layers.length - 1, 0)),
+        );
         return;
       }
 
@@ -140,7 +176,6 @@ export default function App() {
         tier0CacheRef.current.set(studyId, data);
         setLoadedStudy(data);
 
-        // Focus peak distortion layer by default unless URL explicitly requested a layer
         if (!appliedInitialLayerRef.current && initialUrl.layerIdx !== undefined) {
           appliedInitialLayerRef.current = true;
           setSelectedLayerIdx(
@@ -180,8 +215,7 @@ export default function App() {
       layerIdx: selectedLayerIdx,
       view: viewMode,
     });
-    const current = window.location.href;
-    if (nextUrl !== current) {
+    if (nextUrl !== window.location.href) {
       window.history.replaceState(null, '', nextUrl);
     }
   }, [loadedStudy, selectedLayerIdx, viewMode]);
@@ -211,115 +245,245 @@ export default function App() {
     setError(null);
   };
 
+  const handleCopyPermalink = async () => {
+    try {
+      await navigator.clipboard.writeText(permalink);
+      setCopiedPermalink(true);
+      window.setTimeout(() => setCopiedPermalink(false), 1800);
+    } catch {
+      window.prompt('Copy Atlas permalink:', permalink);
+    }
+  };
+
+  const handleExportSvg = () => {
+    if (!dualChartRef.current || !loadedStudy) return;
+    downloadSvgElement(
+      dualChartRef.current,
+      `manifolddiff-${loadedStudy.summary.study_id}-cka-vs-msa.svg`,
+    );
+  };
+
+  const provenanceKind = loadedStudy
+    ? classifyStudyProvenance(loadedStudy.summary.study_id, loadedStudy.source)
+    : null;
+
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100">
+    <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <HeaderBar
-        studies={manifest?.studies ?? []}
-        activeStudyId={activeStudyId}
-        localStudyTitle={loadedStudy && loadedStudy.source !== 'atlas' ? loadedStudy.summary.title : null}
+        theme={theme}
         palette={palette}
-        onSelectStudy={handleSelectAtlasStudy}
+        onThemeChange={setTheme}
         onPaletteChange={setPalette}
         onOpenDropZone={() => setDropZoneOpen(true)}
         onOpenSubmitModal={() => setSubmitModalOpen(true)}
       />
 
-      <main className="mx-auto flex max-w-[1600px] flex-col gap-4 px-4 py-4 lg:px-6">
-        {/* Compact Scientific Signal Strip */}
-        {loadedStudy && (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <div className="rounded-xl border border-slate-800/90 bg-[#090f1d] px-3.5 py-2.5">
-              <div className="text-[11px] text-slate-400">Peak MSA Distance (d_SR)</div>
-              <div className="mt-0.5 font-mono text-lg font-semibold text-amber-300">
-                {loadedStudy.summary.metrics_summary.max_msa_distance.toFixed(4)}
-              </div>
-            </div>
-            <div className="rounded-xl border border-slate-800/90 bg-[#090f1d] px-3.5 py-2.5">
-              <div className="text-[11px] text-slate-400">Mean Linear CKA (Extrinsic)</div>
-              <div className="mt-0.5 font-mono text-lg font-semibold text-emerald-300">
-                {loadedStudy.summary.metrics_summary.mean_cka_linear.toFixed(4)}
-              </div>
-            </div>
-            <div className="rounded-xl border border-slate-800/90 bg-[#090f1d] px-3.5 py-2.5">
-              <div className="text-[11px] text-slate-400">Max CKA-vs-MSA Blind-Spot Gap</div>
-              <div className="mt-0.5 font-mono text-lg font-semibold text-cyan-300">
-                {loadedStudy.summary.metrics_summary.max_divergence_gap >= 0 ? '+' : ''}
-                {loadedStudy.summary.metrics_summary.max_divergence_gap.toFixed(4)}
-              </div>
-            </div>
-            <div className="rounded-xl border border-slate-800/90 bg-[#090f1d] px-3.5 py-2.5">
-              <div className="text-[11px] text-slate-400">Active Pullback Engine</div>
-              <div className="mt-0.5 flex items-center gap-1.5 font-mono text-sm font-semibold text-indigo-200">
-                <Sparkles className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-                <span>
-                  {loadedStudy.summary.provenance.engine} /{' '}
-                  {loadedStudy.summary.provenance.ad_backend}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
+      <div className="flex flex-1 flex-col lg:flex-row">
+        <StudyRail
+          studies={manifest?.studies ?? []}
+          activeStudyId={activeStudyId}
+          loadedStudy={loadedStudy}
+          onSelectStudy={handleSelectAtlasStudy}
+          onOpenDropZone={() => setDropZoneOpen(true)}
+        />
 
-        {error && (
-          <div
-            role="alert"
-            className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200"
-          >
-            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {loading && !loadedStudy ? (
-          <div className="flex min-h-[460px] items-center justify-center rounded-2xl border border-slate-800/80 bg-[#090f1d]">
-            <div className="flex items-center gap-2.5 font-mono text-sm text-cyan-300">
-              <Activity className="h-4 w-4 animate-pulse" aria-hidden="true" />
-              Loading Tier-0 geometry mesh &amp; layer telemetry…
+        <main className="flex min-w-0 flex-1 flex-col gap-4 p-4 lg:p-5">
+          {error && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-[6px] border border-[var(--signal-danger-border)] bg-[var(--signal-danger-bg)] px-3.5 py-2.5 text-xs text-[var(--signal-danger-text)]"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{error}</span>
             </div>
-          </div>
-        ) : loadedStudy ? (
-          <>
-            {/* Primary 60 / 40 Split Canvas */}
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-              <div className="xl:col-span-7">
-                <ManifoldCanvas3D
-                  mesh={loadedStudy.mesh}
-                  layers={loadedStudy.summary.layers}
-                  selectedLayerIdx={selectedLayerIdx}
-                  viewMode={viewMode}
-                  palette={palette}
-                  onSelectLayer={setSelectedLayerIdx}
-                  onViewModeChange={setViewMode}
-                />
-              </div>
+          )}
 
-              <div className="xl:col-span-5">
-                <LayerTelemetry
-                  summary={loadedStudy.summary}
-                  selectedLayerIdx={selectedLayerIdx}
-                  palette={palette}
-                  permalink={permalink}
-                  onSelectLayer={setSelectedLayerIdx}
-                />
+          {loading && !loadedStudy ? (
+            <div className="flex min-h-[460px] items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+              <div className="flex items-center gap-2 font-mono text-xs text-[var(--text-secondary)]">
+                <Activity className="h-3.5 w-3.5 animate-pulse text-[var(--accent)]" aria-hidden="true" />
+                <span>Loading Tier-0 geometry mesh &amp; layer telemetry…</span>
               </div>
             </div>
+          ) : loadedStudy ? (
+            <>
+              {/* Study Header Row */}
+              <section
+                aria-label="Active study summary"
+                className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-3.5"
+              >
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
+                      {loadedStudy.summary.title}
+                    </h1>
+                    {provenanceKind === 'paper-repro' && (
+                      <Badge tone="accent">arXiv:2603.28764 Exact Reproduction</Badge>
+                    )}
+                    {provenanceKind === 'local-proxy' && (
+                      <Badge tone="warning">
+                        Local Reference Proxy (Apple M5) — E2E Spot A100 Flagship Run Pending
+                      </Badge>
+                    )}
+                    {provenanceKind === 'local-report' && (
+                      <Badge tone="success">Local Browser RAM Report — Zero Upload</Badge>
+                    )}
+                  </div>
 
-            {/* Expandable Tier-1 Lazy DuckDB-WASM SQL Explorer */}
-            <SqlExplorerDrawer study={loadedStudy} />
-          </>
-        ) : null}
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-[var(--text-secondary)]">
+                    <span>{loadedStudy.summary.provenance.model_a_id}</span>
+                    <ArrowRight
+                      className="h-3 w-3 shrink-0 text-[var(--text-muted)]"
+                      aria-hidden="true"
+                    />
+                    <span>{loadedStudy.summary.provenance.model_b_id}</span>
+                    <span className="text-[var(--border-strong)]" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-[var(--text-muted)]">
+                      {loadedStudy.summary.metrics_summary.layer_count} layers · N=
+                      {loadedStudy.summary.provenance.sample_count} samples
+                    </span>
+                  </div>
 
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/70 py-3 text-[11px] text-slate-500">
-          <span>
-            <strong className="text-slate-300">ManifoldDiff</strong> (Python / PyTorch / Triton ·
-            Apache-2.0) — Intrinsic Metric Similarity Analysis based on NeurIPS 2026 Best Paper{' '}
-            <code className="text-slate-400">arXiv:2603.28764</code>.
-          </span>
-          <span className="font-mono">
-            Tier-0 Static Assets · 0 Worker Calls · 0 WASM on Initial Load
-          </span>
-        </footer>
-      </main>
+                  <p className="max-w-4xl text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {loadedStudy.summary.description}
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button variant="secondary" size="sm" onClick={() => void handleCopyPermalink()}>
+                    {copiedPermalink ? (
+                      <Check
+                        className="h-3.5 w-3.5 text-[var(--signal-ok)]"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>{copiedPermalink ? 'Copied' : 'Copy Permalink'}</span>
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={handleExportSvg}>
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Export SVG</span>
+                  </Button>
+                </div>
+              </section>
+
+              {/* Hairline 4-Column Telemetry Strip (Single Bordered Container) */}
+              <section
+                aria-label="Key geometry telemetry"
+                className="grid grid-cols-2 overflow-hidden rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:grid-cols-4"
+              >
+                <div className="border-r border-b border-[var(--border-subtle)] px-4 py-3 lg:border-b-0">
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--signal-msa)]" />
+                    <span>Peak MSA Dist (d_SR)</span>
+                  </div>
+                  <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-[var(--text-primary)]">
+                    {loadedStudy.summary.metrics_summary.max_msa_distance.toFixed(4)}
+                  </div>
+                  <div className="mt-0.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                    mean {loadedStudy.summary.metrics_summary.mean_msa_distance.toFixed(4)} ·
+                    intrinsic pullback
+                  </div>
+                </div>
+
+                <div className="border-b border-[var(--border-subtle)] px-4 py-3 lg:border-r lg:border-b-0">
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--signal-cka)]" />
+                    <span>Mean Linear CKA</span>
+                  </div>
+                  <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-[var(--text-primary)]">
+                    {loadedStudy.summary.metrics_summary.mean_cka_linear.toFixed(4)}
+                  </div>
+                  <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                    extrinsic activation baseline
+                  </div>
+                </div>
+
+                <div className="border-r border-[var(--border-subtle)] px-4 py-3">
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{
+                        backgroundColor:
+                          loadedStudy.summary.metrics_summary.max_divergence_gap > 0.2
+                            ? 'var(--signal-warn)'
+                            : 'var(--signal-ok)',
+                      }}
+                    />
+                    <span>Max Blind-Spot Gap</span>
+                  </div>
+                  <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-[var(--text-primary)]">
+                    {loadedStudy.summary.metrics_summary.max_divergence_gap >= 0 ? '+' : ''}
+                    {loadedStudy.summary.metrics_summary.max_divergence_gap.toFixed(4)}
+                  </div>
+                  <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                    max(Linear CKA − MSA Sim)
+                  </div>
+                </div>
+
+                <div className="px-4 py-3">
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--signal-ok)]" />
+                    <span>Pullback Engine</span>
+                  </div>
+                  <div className="mt-1.5 truncate font-mono text-sm font-semibold text-[var(--text-primary)]">
+                    {loadedStudy.summary.provenance.engine} /{' '}
+                    {loadedStudy.summary.provenance.ad_backend}
+                  </div>
+                  <div className="mt-1 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                    ε={loadedStudy.summary.provenance.damping_eps} · k=
+                    {loadedStudy.summary.provenance.probe_count} probes
+                  </div>
+                </div>
+              </section>
+
+              {/* Split Analytical Grid (7 / 5) */}
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                <div className="xl:col-span-7">
+                  <ManifoldCanvas3D
+                    mesh={loadedStudy.mesh}
+                    layers={loadedStudy.summary.layers}
+                    selectedLayerIdx={selectedLayerIdx}
+                    viewMode={viewMode}
+                    palette={palette}
+                    theme={theme}
+                    onSelectLayer={setSelectedLayerIdx}
+                    onViewModeChange={setViewMode}
+                  />
+                </div>
+
+                <div className="xl:col-span-5">
+                  <LayerTelemetry
+                    summary={loadedStudy.summary}
+                    selectedLayerIdx={selectedLayerIdx}
+                    palette={palette}
+                    theme={theme}
+                    dualChartRef={dualChartRef}
+                    onSelectLayer={setSelectedLayerIdx}
+                  />
+                </div>
+              </div>
+
+              {/* Bottom Collapsible Tier-1 Lazy DuckDB-WASM SQL Explorer */}
+              <SqlExplorerDrawer study={loadedStudy} />
+            </>
+          ) : null}
+
+          <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 text-[11px] text-[var(--text-muted)]">
+            <span>
+              <strong className="font-medium text-[var(--text-secondary)]">ManifoldDiff</strong>{' '}
+              (Python / PyTorch / Triton · Apache-2.0) — Intrinsic Metric Similarity Analysis (
+              <code>arXiv:2603.28764</code>).
+            </span>
+            <span className="font-mono text-[10px]">
+              Tier-0 Static Assets · 0 Worker Calls · 0 B Initial WASM
+            </span>
+          </footer>
+        </main>
+      </div>
 
       <DropReportZone
         isOpen={dropZoneOpen}

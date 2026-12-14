@@ -1,12 +1,12 @@
 {
   "schema_version": "1.0.0",
-  "generated_at_utc": "2026-12-14T10:39:22.358967+00:00",
+  "generated_at_utc": "2026-12-14T11:29:05.481301+00:00",
   "study_count": 5,
   "studies": [
     {
       "study_id": "paper-repro-rich-vs-lazy",
-      "title": "Rich vs. Lazy Training Regime (arXiv:2603.28764 §3.1)",
-      "description": "Intrinsic Riemannian pullback divergence between feature-learning (rich) and kernel-regime (lazy) 6-layer residual MLPs trained on a nonlinear quadratic task.",
+      "title": "Rich vs. Lazy Training Regime (arXiv:2603.28764 Reproduction)",
+      "description": "Exact arXiv:2603.28764 §3.1 reproduction: intrinsic Riemannian pullback divergence between feature-learning (rich) and kernel-regime (lazy) 6-layer residual MLPs trained on a nonlinear quadratic task.",
       "layer_count": 6,
       "sample_count": 84,
       "max_msa_distance": 0.9956677332668178,
@@ -20,7 +20,7 @@
       "provenance": {
         "schema_version": "1.0.0",
         "manifolddiff_version": "0.1.0",
-        "git_sha": "68677f1",
+        "git_sha": "39a83de",
         "pytorch_version": "2.15.0",
         "triton_version": "not-installed",
         "device": "cpu",
@@ -37,13 +37,13 @@
         "model_b_revision": "local",
         "model_a_sha256": null,
         "model_b_sha256": null,
-        "created_at_utc": "2026-12-14T10:38:31.755534+00:00"
+        "created_at_utc": "2026-12-14T11:28:11.687075+00:00"
       }
     },
     {
       "study_id": "paper-repro-rnn-vs-ssm",
-      "title": "Continuous GRU vs. Diagonal Linear SSM (arXiv:2603.28764 §3.2)",
-      "description": "Pullback geometry comparison across 4 stacked sequence layers between a gated nonlinear GRU and a diagonal rotational-damped Linear State Space Model.",
+      "title": "Continuous GRU vs. Diagonal Linear SSM (arXiv:2603.28764 Reproduction)",
+      "description": "Exact arXiv:2603.28764 §3.2 reproduction: pullback geometry comparison across 4 stacked sequence layers between a gated nonlinear GRU and a diagonal rotational-damped Linear State Space Model.",
       "layer_count": 4,
       "sample_count": 48,
       "max_msa_distance": 0.9507158484641192,
@@ -57,7 +57,7 @@
       "provenance": {
         "schema_version": "1.0.0",
         "manifolddiff_version": "0.1.0",
-        "git_sha": "68677f1",
+        "git_sha": "39a83de",
         "pytorch_version": "2.15.0",
         "triton_version": "not-installed",
         "device": "cpu",
@@ -74,13 +74,13 @@
         "model_b_revision": "local",
         "model_a_sha256": null,
         "model_b_sha256": null,
-        "created_at_utc": "2026-12-14T10:38:36.581296+00:00"
+        "created_at_utc": "2026-12-14T11:28:16.092666+00:00"
       }
     },
     {
       "study_id": "qwen3b-bf16-vs-nf4",
-      "title": "Transformer FP32/BF16 vs. NF4 4-bit Quantization (CKA Mirage)",
-      "description": "Engine B Central-FD + Fisher-Rao pullback demonstrating the headline CKA Mirage: Linear CKA remains near-identical (>0.94) while intrinsic MSA exposes sharp mid-layer anisotropic Jacobian collapse under 4-bit NF4 quantization.",
+      "title": "Transformer BF16 vs. NF4 4-bit CKA Mirage (Local Reference Proxy)",
+      "description": "Local Reference Proxy (8-layer PyTorch residual transformer; E2E Qwen2.5-3B Spot A100 run pending): Engine B Central-FD + Fisher-Rao pullback demonstrating the CKA Mirage where Linear CKA stays >0.94 while intrinsic MSA exposes sharp mid-layer anisotropic Jacobian collapse under 4-bit NF4 quantization.",
       "layer_count": 8,
       "sample_count": 112,
       "max_msa_distance": 0.38586893960177776,
@@ -94,7 +94,7 @@
       "provenance": {
         "schema_version": "1.0.0",
         "manifolddiff_version": "0.1.0",
-        "git_sha": "68677f1",
+        "git_sha": "39a83de",
         "pytorch_version": "2.15.0",
         "triton_version": "not-installed",
         "device": "cpu",
@@ -111,13 +111,13 @@
         "model_b_revision": "local",
         "model_a_sha256": null,
         "model_b_sha256": null,
-        "created_at_utc": "2026-12-14T10:39:22.262455+00:00"
+        "created_at_utc": "2026-12-14T11:29:04.167182+00:00"
       }
     },
     {
       "study_id": "qwen3b-lora-rank-sweep",
-      "title": "Residual Transformer Base vs. LoRA Adapter (r=16, Fisher-Rao)",
-      "description": "Engine B Fisher-Rao statistical pullback diff across 8 residual transformer blocks comparing a frozen base checkpoint against a rank-16 LoRA adapter.",
+      "title": "Residual Transformer Base vs. LoRA r=16 (Local Reference Proxy)",
+      "description": "Local Reference Proxy (8-layer PyTorch residual transformer; E2E Qwen2.5-3B Spot A100 run pending): Engine B Fisher-Rao statistical pullback diff comparing a frozen base checkpoint against a rank-16 LoRA adapter.",
       "layer_count": 8,
       "sample_count": 112,
       "max_msa_distance": 0.44057947012559406,
@@ -131,7 +131,7 @@
       "provenance": {
         "schema_version": "1.0.0",
         "manifolddiff_version": "0.1.0",
-        "git_sha": "68677f1",
+        "git_sha": "39a83de",
         "pytorch_version": "2.15.0",
         "triton_version": "not-installed",
         "device": "cpu",
@@ -148,13 +148,13 @@
         "model_b_revision": "local",
         "model_a_sha256": null,
         "model_b_sha256": null,
-        "created_at_utc": "2026-12-14T10:39:15.259782+00:00"
+        "created_at_utc": "2026-12-14T11:28:56.821503+00:00"
       }
     },
     {
       "study_id": "vision-vit-vs-convnext",
-      "title": "Vision ViT Self-Attention vs. ConvNeXt Depthwise-Conv (8 Layers)",
-      "description": "Engine A continuous pullback comparison contrasting global multi-head self-attention inductive geometry against local depthwise convolutional blocks across 8 patch layers.",
+      "title": "Vision ViT vs. ConvNeXt Depthwise-Conv (Local Reference Proxy)",
+      "description": "Local Reference Proxy (8-layer PyTorch reference tower; E2E ImageNet A100 run pending): Engine A continuous pullback comparison contrasting global multi-head self-attention inductive geometry against local depthwise convolutional blocks.",
       "layer_count": 8,
       "sample_count": 96,
       "max_msa_distance": 0.4998334335844397,
@@ -168,7 +168,7 @@
       "provenance": {
         "schema_version": "1.0.0",
         "manifolddiff_version": "0.1.0",
-        "git_sha": "68677f1",
+        "git_sha": "39a83de",
         "pytorch_version": "2.15.0",
         "triton_version": "not-installed",
         "device": "cpu",
@@ -185,7 +185,7 @@
         "model_b_revision": "local",
         "model_a_sha256": null,
         "model_b_sha256": null,
-        "created_at_utc": "2026-12-14T10:39:02.526312+00:00"
+        "created_at_utc": "2026-12-14T11:28:43.649707+00:00"
       }
     }
   ]

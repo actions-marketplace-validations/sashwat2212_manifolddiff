@@ -6,7 +6,11 @@ import {
   validateLocalFileSize,
   validateSummaryJsonText,
 } from './schemaValidation';
-import { MAX_LOCAL_REPORT_BYTES } from '../types/atlas';
+import {
+  MAX_LOCAL_REPORT_BYTES,
+  atlasManifestSchema,
+  classifyStudyProvenance,
+} from '../types/atlas';
 
 describe('schemaValidation (Schema v1.0 strict Drop-Your-Own-Report checks)', () => {
   it('enforces the 50 MiB client RAM file size cap', () => {
@@ -67,5 +71,24 @@ describe('schemaValidation (Schema v1.0 strict Drop-Your-Own-Report checks)', ()
     );
     expect(summary.study_id).toBe('custom-run');
     expect(summary.metrics_summary.max_divergence_gap).toBeCloseTo(0.37, 5);
+  });
+
+  it('classifies honest study provenance tags across manifest studies', () => {
+    const manifestPath = resolve(process.cwd(), 'public/data/manifest.json');
+    const manifest = atlasManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf-8')));
+    expect(manifest.studies.length).toBe(5);
+
+    for (const entry of manifest.studies) {
+      const kind = classifyStudyProvenance(entry.study_id, 'atlas');
+      if (kind === 'paper-repro') {
+        expect(entry.title).toContain('arXiv:2603.28764 Reproduction');
+      } else {
+        expect(kind).toBe('local-proxy');
+        expect(entry.title).toContain('Local Reference Proxy');
+      }
+    }
+
+    expect(classifyStudyProvenance('anything', 'local-json')).toBe('local-report');
+    expect(classifyStudyProvenance('anything', 'local-parquet')).toBe('local-report');
   });
 });

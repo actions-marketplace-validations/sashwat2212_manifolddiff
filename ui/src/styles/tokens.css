@@ -1,0 +1,104 @@
+/* ManifoldDiff Enterprise Semantic Design Tokens
+ * Themes: Graphite Dark (default) & Editorial Light (Academic Workbench)
+ */
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg-canvas: #09090b;
+  --bg-surface: #111113;
+  --bg-elevated: #18181b;
+  --bg-subtle: #141417;
+  --bg-viewport: #0c0c0f;
+  --bg-hover: #1d1d22;
+
+  /* Architectural Hairline Borders */
+  --border-subtle: #232329;
+  --border-strong: #32323a;
+
+  /* Typography */
+  --text-primary: #fafafa;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  /* Disciplined Single Brand Accent */
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --accent-muted: rgba(59, 130, 246, 0.12);
+  --accent-border: rgba(59, 130, 246, 0.32);
+  --accent-text: #93c5fd;
+
+  /* Semantic Telemetry Signals */
+  --signal-cka: #71717a;
+  --signal-msa: #3b82f6;
+  --signal-warn: #d97706;
+  --signal-warn-bg: rgba(217, 119, 6, 0.12);
+  --signal-warn-border: rgba(217, 119, 6, 0.34);
+  --signal-warn-text: #fbbf24;
+  --signal-ok: #16a34a;
+  --signal-ok-bg: rgba(22, 163, 74, 0.12);
+  --signal-ok-border: rgba(22, 163, 74, 0.32);
+  --signal-ok-text: #4ade80;
+  --signal-danger: #dc2626;
+  --signal-danger-bg: rgba(220, 38, 38, 0.12);
+  --signal-danger-border: rgba(220, 38, 38, 0.35);
+  --signal-danger-text: #f87171;
+
+  /* Overlay / Scrollbar */
+  --backdrop: rgba(9, 9, 11, 0.72);
+  --scrollbar-track: #09090b;
+  --scrollbar-thumb: #27272a;
+  --scrollbar-thumb-hover: #3f3f46;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg-canvas: #fafafa;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f4f4f5;
+  --bg-subtle: #f8f8fa;
+  --bg-viewport: #f4f4f5;
+  --bg-hover: #ededf0;
+
+  /* Architectural Hairline Borders */
+  --border-subtle: #e4e4e7;
+  --border-strong: #d4d4d8;
+
+  /* Typography */
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+
+  /* Disciplined Single Brand Accent */
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-muted: rgba(37, 99, 235, 0.08);
+  --accent-border: rgba(37, 99, 235, 0.28);
+  --accent-text: #1d4ed8;
+
+  /* Semantic Telemetry Signals */
+  --signal-cka: #71717a;
+  --signal-msa: #2563eb;
+  --signal-warn: #d97706;
+  --signal-warn-bg: rgba(217, 119, 6, 0.08);
+  --signal-warn-border: rgba(217, 119, 6, 0.3);
+  --signal-warn-text: #b45309;
+  --signal-ok: #16a34a;
+  --signal-ok-bg: rgba(22, 163, 74, 0.08);
+  --signal-ok-border: rgba(22, 163, 74, 0.28);
+  --signal-ok-text: #15803d;
+  --signal-danger: #dc2626;
+  --signal-danger-bg: rgba(220, 38, 38, 0.08);
+  --signal-danger-border: rgba(220, 38, 38, 0.28);
+  --signal-danger-text: #b91c1c;
+
+  /* Overlay / Scrollbar */
+  --backdrop: rgba(9, 9, 11, 0.45);
+  --scrollbar-track: #f4f4f5;
+  --scrollbar-thumb: #d4d4d8;
+  --scrollbar-thumb-hover: #a1a1aa;
+}
