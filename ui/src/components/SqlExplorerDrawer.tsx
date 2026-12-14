@@ -3,6 +3,9 @@ import { ChevronDown, ChevronUp, Cpu, Database, Download, Play } from 'lucide-re
 import { duckDbClient, type DuckDbQueryResult } from '../lib/duckdbClient';
 import { downloadCsvRows } from '../lib/urlState';
 import type { LoadedStudyData } from '../types/atlas';
+import { Badge } from './ui/Badge';
+import { Button } from './ui/Button';
+import { Panel } from './ui/Panel';
 
 interface SqlExplorerDrawerProps {
   study: LoadedStudyData;
@@ -114,59 +117,54 @@ export function SqlExplorerDrawer({ study }: SqlExplorerDrawerProps) {
   }, [isOpen, study.summary.study_id, study.source]);
 
   return (
-    <section
-      aria-label="Tier-1 Lazy DuckDB-WASM SQL Explorer"
-      className="overflow-hidden rounded-2xl border border-slate-800/90 bg-[#090f1d] shadow-xl shadow-black/30"
-    >
+    <Panel as="section" aria-label="Tier-1 Lazy DuckDB-WASM SQL Explorer">
       <button
         type="button"
         onClick={() => setIsOpen((v) => !v)}
         aria-expanded={isOpen}
-        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-slate-900/70 focus-visible:outline-2 focus-visible:outline-cyan-400"
+        className="flex w-full cursor-pointer items-center justify-between gap-3 bg-[var(--bg-subtle)] px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)]"
       >
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Database className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-          <span className="text-sm font-semibold text-slate-100">
-            Tier-1 Deep Slice &amp; SQL Explorer (Lazy DuckDB-WASM)
+        <div className="flex flex-wrap items-center gap-2">
+          <Database className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+          <span className="text-xs font-semibold text-[var(--text-primary)]">
+            Tier-1 SQL Explorer (Lazy DuckDB-WASM)
           </span>
           {runtimeInfo.initialized ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] text-emerald-200">
-              <Cpu className="h-3 w-3" aria-hidden="true" />
-              Active · {runtimeInfo.bundleType?.toUpperCase()} single-thread · memory_limit=
-              {runtimeInfo.memoryLimit}
-            </span>
+            <Badge tone="success">
+              <Cpu className="h-2.5 w-2.5" aria-hidden="true" />
+              Active · {runtimeInfo.bundleType?.toUpperCase()} · cap={runtimeInfo.memoryLimit}
+            </Badge>
           ) : (
-            <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 font-mono text-[10px] text-slate-300">
-              Standby · 0 bytes WASM loaded until expanded
-            </span>
+            <Badge tone="neutral">Standby · 0 bytes WASM loaded until expanded</Badge>
           )}
         </div>
-        <span className="inline-flex items-center gap-1 text-xs text-cyan-300">
-          {isOpen ? 'Collapse' : 'Expand SQL Engine'}
+        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--text-secondary)]">
+          {isOpen ? 'Collapse' : 'Expand'}
           {isOpen ? (
-            <ChevronUp className="h-4 w-4" aria-hidden="true" />
+            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
           ) : (
-            <ChevronDown className="h-4 w-4" aria-hidden="true" />
+            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
           )}
         </span>
       </button>
 
       {isOpen && (
-        <div className="border-t border-slate-800/80 p-4">
-          {/* Preset Query Pills */}
-          <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="border-t border-[var(--border-subtle)] p-3.5">
+          {/* Preset Query Buttons */}
+          <div className="mb-3 flex flex-wrap items-center gap-1.5">
             {PRESET_QUERIES.map((preset) => (
-              <button
+              <Button
                 key={preset.id}
-                type="button"
+                variant="secondary"
+                size="sm"
+                active={sql.trim() === preset.sql.trim()}
                 onClick={() => {
                   setSql(preset.sql);
                   void runQuery(preset.sql);
                 }}
-                className="rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-100"
               >
                 {preset.label}
-              </button>
+              </Button>
             ))}
           </div>
 
@@ -181,17 +179,19 @@ export function SqlExplorerDrawer({ study }: SqlExplorerDrawerProps) {
               onChange={(e) => setSql(e.target.value)}
               rows={4}
               spellCheck={false}
-              className="w-full rounded-xl border border-slate-700/80 bg-[#050912] p-3 font-mono text-xs text-cyan-100 focus:border-cyan-400 focus:outline-none"
+              className="w-full rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-viewport)] p-3 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="font-mono text-[11px] text-slate-400">
-                Available views: <code className="text-slate-200">layers</code>,{' '}
-                <code className="text-slate-200">samples</code> (read-only sandbox · no COOP/COEP)
+              <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                Views: <code className="text-[var(--text-secondary)]">layers</code>,{' '}
+                <code className="text-[var(--text-secondary)]">samples</code> · read-only browser
+                sandbox (no COOP/COEP)
               </div>
               <div className="flex items-center gap-2">
                 {result && result.rows.length > 0 && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     onClick={() =>
                       downloadCsvRows(
                         result.columns,
@@ -199,21 +199,20 @@ export function SqlExplorerDrawer({ study }: SqlExplorerDrawerProps) {
                         `manifolddiff-${study.summary.study_id}-query.csv`,
                       )
                     }
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-400/60"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     Export CSV
-                  </button>
+                  </Button>
                 )}
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="sm"
                   disabled={loading}
                   onClick={() => void runQuery(sql)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/50 bg-cyan-500/20 px-3.5 py-1.5 text-xs font-semibold text-cyan-50 transition hover:bg-cyan-500/30 disabled:opacity-50"
                 >
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  {loading ? 'Running in Browser WASM…' : 'Run Read-Only SQL'}
-                </button>
+                  {loading ? 'Executing…' : 'Run SQL'}
+                </Button>
               </div>
             </div>
           </div>
@@ -221,7 +220,7 @@ export function SqlExplorerDrawer({ study }: SqlExplorerDrawerProps) {
           {error && (
             <div
               role="alert"
-              className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200"
+              className="mt-3 rounded-[5px] border border-[var(--signal-warn-border)] bg-[var(--signal-warn-bg)] px-3 py-2 text-xs text-[var(--signal-warn-text)]"
             >
               {error}
             </div>
@@ -229,30 +228,30 @@ export function SqlExplorerDrawer({ study }: SqlExplorerDrawerProps) {
 
           {result && (
             <div className="mt-3">
-              <div className="mb-1.5 flex items-center justify-between font-mono text-[11px] text-slate-400">
+              <div className="mb-1.5 flex items-center justify-between font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
                 <span>
                   {result.rows.length} row{result.rows.length === 1 ? '' : 's'} ·{' '}
                   {result.elapsedMs.toFixed(1)} ms
                 </span>
-                <span>DuckDB-WASM RAM cap: {result.memoryLimit}</span>
+                <span>RAM cap: {result.memoryLimit}</span>
               </div>
-              <div className="max-h-72 overflow-auto rounded-xl border border-slate-800 bg-[#050912]">
-                <table className="w-full border-collapse text-left font-mono text-[11px]">
-                  <thead className="sticky top-0 bg-slate-900/95 text-slate-300">
+              <div className="max-h-72 overflow-auto rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-viewport)]">
+                <table className="w-full border-collapse text-left font-mono text-[11px] tabular-nums">
+                  <thead className="sticky top-0 bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
                     <tr>
                       {result.columns.map((col) => (
                         <th
                           key={col}
-                          className="border-b border-slate-800 px-3 py-2 font-semibold whitespace-nowrap"
+                          className="border-b border-[var(--border-subtle)] px-3 py-2 font-semibold whitespace-nowrap"
                         >
                           {col}
                         </th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/70 text-slate-200">
+                  <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--text-primary)]">
                     {result.rows.map((row, rIdx) => (
-                      <tr key={rIdx} className="hover:bg-slate-800/40">
+                      <tr key={rIdx} className="hover:bg-[var(--bg-hover)]">
                         {result.columns.map((col) => {
                           const val = row[col];
                           const display =
@@ -276,6 +275,6 @@ export function SqlExplorerDrawer({ study }: SqlExplorerDrawerProps) {
           )}
         </div>
       )}
-    </section>
+    </Panel>
   );
 }

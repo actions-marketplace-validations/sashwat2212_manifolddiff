@@ -1,11 +1,11 @@
 @import "tailwindcss";
+@import "./styles/tokens.css";
 
 @layer base {
-  :root {
-    color-scheme: dark;
-  }
-
+  html,
   body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     font-family:
       'Inter',
       ui-sans-serif,
@@ -14,11 +14,13 @@
       BlinkMacSystemFont,
       'Segoe UI',
       sans-serif;
-    background-color: #070b14;
-    background-image:
-      radial-gradient(circle at 18% 12%, rgba(34, 211, 238, 0.08), transparent 36%),
-      radial-gradient(circle at 82% 8%, rgba(99, 102, 241, 0.09), transparent 40%);
-    color: #e2e8f0;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: var(--accent-muted);
+    color: var(--text-primary);
   }
 
   code,
@@ -32,21 +34,29 @@
       Monaco,
       Consolas,
       monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-/* Custom subtle scrollbars for telemetry & SQL drawers */
+/* Precision hairlines and subtle scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
+
 ::-webkit-scrollbar-track {
-  background: #0b1220;
+  background: var(--scrollbar-track);
 }
+
 ::-webkit-scrollbar-thumb {
-  background: #24324b;
-  border-radius: 9999px;
+  background: var(--scrollbar-thumb);
+  border-radius: 3px;
 }
+
 ::-webkit-scrollbar-thumb:hover {
-  background: #3b4f73;
+  background: var(--scrollbar-thumb-hover);
 }

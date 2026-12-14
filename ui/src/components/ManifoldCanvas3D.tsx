@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { Eye, Grid, Pause, Play, RotateCcw, Sparkles } from 'lucide-react';
+import { Grid, Pause, Play, RotateCcw } from 'lucide-react';
 import { paletteGradientCss, samplePaletteRGBNormalized } from '../lib/colorScales';
-import type { ColorPalette, LayerMetricsRecord, UnpackedMesh, ViewMode } from '../types/atlas';
+import type {
+  ColorPalette,
+  LayerMetricsRecord,
+  ThemeMode,
+  UnpackedMesh,
+  ViewMode,
+} from '../types/atlas';
 import { FallbackHeatmap2D } from './FallbackHeatmap2D';
+import { Button } from './ui/Button';
+import { Panel, PanelHeader } from './ui/Panel';
+import { SegmentedControl } from './ui/SegmentedControl';
 
 interface ManifoldCanvas3DProps {
   mesh: UnpackedMesh;
@@ -11,6 +20,7 @@ interface ManifoldCanvas3DProps {
   selectedLayerIdx: number;
   viewMode: ViewMode;
   palette: ColorPalette;
+  theme: ThemeMode;
   onSelectLayer: (layerIdx: number) => void;
   onViewModeChange: (mode: ViewMode) => void;
 }
@@ -18,6 +28,11 @@ interface ManifoldCanvas3DProps {
 const SURFACE_WIDTH = 9.2;
 const SURFACE_DEPTH = 6.2;
 const MAX_ELEVATION = 3.2;
+
+const VIEW_MODE_OPTIONS = [
+  { value: 'cka' as const, label: 'Extrinsic (CKA)' },
+  { value: 'msa' as const, label: 'Intrinsic (MSA)' },
+];
 
 function detectWebGL2(): boolean {
   if (typeof document === 'undefined') return false;
@@ -80,6 +95,7 @@ export function ManifoldCanvas3D({
   selectedLayerIdx,
   viewMode,
   palette,
+  theme,
   onSelectLayer,
   onViewModeChange,
 }: ManifoldCanvas3DProps) {
@@ -93,6 +109,7 @@ export function ManifoldCanvas3D({
   const targetMorphRef = useRef<number>(viewMode === 'msa' ? 1 : 0);
   const currentMorphRef = useRef<number>(viewMode === 'msa' ? 1 : 0);
   const paletteRef = useRef<ColorPalette>(palette);
+  const themeRef = useRef<ThemeMode>(theme);
   const selectedLayerRef = useRef<number>(selectedLayerIdx);
   const autoOrbitRef = useRef<boolean>(autoOrbit);
   const reducedMotionRef = useRef<boolean>(reducedMotion);
@@ -106,6 +123,10 @@ export function ManifoldCanvas3D({
   useEffect(() => {
     paletteRef.current = palette;
   }, [palette]);
+
+  useEffect(() => {
+    themeRef.current = theme;
+  }, [theme]);
 
   useEffect(() => {
     selectedLayerRef.current = selectedLayerIdx;
@@ -145,7 +166,6 @@ export function ManifoldCanvas3D({
     const height = Math.max(container.clientHeight, 320);
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x060a13, 0.032);
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
     const orbit = {
@@ -177,7 +197,7 @@ export function ManifoldCanvas3D({
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: true,
-        alpha: true,
+        alpha: false,
         powerPreference: 'high-performance',
       });
     } catch {
@@ -187,26 +207,29 @@ export function ManifoldCanvas3D({
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
-    renderer.setClearColor(0x050912, 1);
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Subtle scientific lighting
-    const ambient = new THREE.AmbientLight(0xdbeafe, 0.85);
+    // Neutral studio lighting (preserves scientific Viridis / Cividis color fidelity)
+    const ambient = new THREE.AmbientLight(0xffffff, 0.88);
     scene.add(ambient);
 
-    const keyLight = new THREE.DirectionalLight(0x7dd3fc, 1.15);
-    keyLight.position.set(7, 12, 8);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 0.95);
+    keyLight.position.set(7, 13, 8);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x818cf8, 0.65);
-    rimLight.position.set(-8, 6, -7);
-    scene.add(rimLight);
+    const fillLight = new THREE.DirectionalLight(0xe4e4e7, 0.42);
+    fillLight.position.set(-8, 6, -7);
+    scene.add(fillLight);
 
-    // Base grid plane
-    const gridHelper = new THREE.GridHelper(12, 24, 0x1e3a5f, 0x111d33);
-    gridHelper.position.y = -0.02;
-    scene.add(gridHelper);
+    // Architectural coordinate grids (swapped cleanly on theme change)
+    const darkGrid = new THREE.GridHelper(12, 24, 0x32323a, 0x1d1d22);
+    darkGrid.position.y = -0.02;
+    scene.add(darkGrid);
+
+    const lightGrid = new THREE.GridHelper(12, 24, 0xcbd5e1, 0xe4e4e7);
+    lightGrid.position.y = -0.02;
+    scene.add(lightGrid);
 
     // Subdivided smooth manifold geometry: X = layer depth, Z = eigen-mode, Y = curvature elevation
     const segX = Math.max(32, mesh.nLayers * 6);
@@ -219,7 +242,6 @@ export function ManifoldCanvas3D({
     const colors = new Float32Array(vertexCount * 3);
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-    // Precompute both target surfaces: CKA (extrinsic flat) vs MSA (intrinsic geometry warp)
     const ckaHeights = new Float32Array(vertexCount);
     const msaHeights = new Float32Array(vertexCount);
     const ckaValues = new Float32Array(vertexCount);
@@ -248,47 +270,62 @@ export function ManifoldCanvas3D({
 
     const surfaceMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.42,
-      metalness: 0.12,
+      roughness: 0.48,
+      metalness: 0.06,
       side: THREE.DoubleSide,
     });
     const surfaceMesh = new THREE.Mesh(geometry, surfaceMat);
     scene.add(surfaceMesh);
 
     const wireMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0xffffff,
       wireframe: true,
       transparent: true,
-      opacity: 0.11,
+      opacity: 0.08,
     });
     const wireMesh = new THREE.Mesh(geometry, wireMat);
     wireMesh.position.y = 0.008;
     scene.add(wireMesh);
 
-    // Active Layer Slice Highlight Curve (glowing cyan ridge)
+    // Active Layer Slice Highlight Curve (disciplined engineering blue #3b82f6)
     const sliceSegments = segZ + 1;
     const slicePositions = new Float32Array(sliceSegments * 3);
     const sliceGeo = new THREE.BufferGeometry();
     sliceGeo.setAttribute('position', new THREE.BufferAttribute(slicePositions, 3));
-    const sliceMat = new THREE.LineBasicMaterial({ color: 0x22d3ee, linewidth: 2 });
+    const sliceMat = new THREE.LineBasicMaterial({ color: 0x3b82f6, linewidth: 2 });
     const sliceLine = new THREE.Line(sliceGeo, sliceMat);
     scene.add(sliceLine);
 
-    // Translucent vertical layer plane indicator
-    const planeGeo = new THREE.PlaneGeometry(SURFACE_DEPTH, MAX_ELEVATION + 0.4);
+    // Subtle vertical layer slice plane
+    const planeGeo = new THREE.PlaneGeometry(SURFACE_DEPTH, MAX_ELEVATION + 0.35);
     planeGeo.rotateY(Math.PI / 2);
     const planeMat = new THREE.MeshBasicMaterial({
-      color: 0x22d3ee,
+      color: 0x3b82f6,
       transparent: true,
       opacity: 0.08,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const layerPlane = new THREE.Mesh(planeGeo, planeMat);
-    layerPlane.position.y = (MAX_ELEVATION + 0.4) / 2;
+    layerPlane.position.y = (MAX_ELEVATION + 0.35) / 2;
     scene.add(layerPlane);
 
+    const applySceneTheme = (activeTheme: ThemeMode) => {
+      const isDark = activeTheme === 'dark';
+      const bgHex = isDark ? 0x0c0c0f : 0xf4f4f5;
+      renderer.setClearColor(bgHex, 1);
+      scene.fog = new THREE.FogExp2(bgHex, isDark ? 0.024 : 0.016);
+      darkGrid.visible = isDark;
+      lightGrid.visible = !isDark;
+      wireMat.color.setHex(isDark ? 0xffffff : 0x09090b);
+      wireMat.opacity = isDark ? 0.07 : 0.09;
+      sliceMat.color.setHex(isDark ? 0x3b82f6 : 0x2563eb);
+      planeMat.color.setHex(isDark ? 0x3b82f6 : 0x2563eb);
+      planeMat.opacity = isDark ? 0.08 : 0.1;
+    };
+
     let lastPalette: ColorPalette | null = null;
+    let lastTheme: ThemeMode | null = null;
     let lastRenderedMorph = -1;
     let lastRenderedLayer = -1;
 
@@ -307,7 +344,6 @@ export function ManifoldCanvas3D({
       colorAttr.needsUpdate = true;
       geometry.computeVertexNormals();
 
-      // Update active layer highlight slice
       const denom = Math.max(mesh.nLayers - 1, 1);
       const uLayer = Math.min(Math.max(activeLayer / denom, 0), 1);
       const sliceX = -SURFACE_WIDTH / 2 + uLayer * SURFACE_WIDTH;
@@ -331,6 +367,8 @@ export function ManifoldCanvas3D({
       sPos.needsUpdate = true;
     };
 
+    applySceneTheme(themeRef.current);
+    lastTheme = themeRef.current;
     applySurfaceMorph(currentMorphRef.current, paletteRef.current, selectedLayerRef.current);
 
     // Pointer orbit & click-to-select layer raycasting
@@ -402,6 +440,11 @@ export function ManifoldCanvas3D({
     const animate = () => {
       rafId = window.requestAnimationFrame(animate);
 
+      if (themeRef.current !== lastTheme) {
+        applySceneTheme(themeRef.current);
+        lastTheme = themeRef.current;
+      }
+
       const target = targetMorphRef.current;
       if (reducedMotionRef.current) {
         currentMorphRef.current = target;
@@ -430,7 +473,7 @@ export function ManifoldCanvas3D({
       }
 
       if (!isDragging && autoOrbitRef.current && !reducedMotionRef.current) {
-        orbit.theta += 0.0022;
+        orbit.theta += 0.002;
         updateCameraPosition();
       }
 
@@ -452,6 +495,8 @@ export function ManifoldCanvas3D({
       sliceMat.dispose();
       planeGeo.dispose();
       planeMat.dispose();
+      darkGrid.dispose();
+      lightGrid.dispose();
       renderer.dispose();
       resetCameraFnRef.current = null;
     };
@@ -460,59 +505,31 @@ export function ManifoldCanvas3D({
   const activeLayer = layers[selectedLayerIdx];
 
   return (
-    <section
-      aria-label="Interactive 3D Curvature Manifold Viewer"
-      className="flex flex-col overflow-hidden rounded-2xl border border-slate-800/90 bg-[#090f1d] shadow-2xl shadow-black/40"
-    >
-      {/* Headline CKA vs MSA Morph Toggle Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/60 px-4 py-3">
-        <div
-          className="inline-flex rounded-xl border border-slate-700/80 bg-slate-900 p-1"
-          role="group"
-          aria-label="Geometry Surface Mode"
-        >
-          <button
-            type="button"
-            onClick={() => onViewModeChange('cka')}
-            aria-pressed={viewMode === 'cka'}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-cyan-400 ${
-              viewMode === 'cka'
-                ? 'bg-slate-700 text-slate-50 shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-            What CKA Sees (Extrinsic)
-          </button>
-          <button
-            type="button"
-            onClick={() => onViewModeChange('msa')}
-            aria-pressed={viewMode === 'msa'}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-cyan-400 ${
-              viewMode === 'msa'
-                ? 'bg-gradient-to-r from-cyan-500/25 to-indigo-500/25 text-cyan-100 ring-1 ring-cyan-400/50'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            What MSA Sees (Intrinsic Geometry Warp)
-          </button>
-        </div>
+    <Panel as="section" aria-label="Interactive 3D Curvature Manifold Viewer" className="h-full">
+      {/* Workbench Geometry Mode Switcher & Camera Toolbar */}
+      <PanelHeader>
+        <SegmentedControl
+          options={VIEW_MODE_OPTIONS}
+          value={viewMode}
+          onChange={onViewModeChange}
+          ariaLabel="Geometry Surface Mode"
+          size="md"
+        />
 
-        {/* Viewer Utility Buttons */}
         <div className="flex items-center gap-1.5">
           {!use2D && (
             <>
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={() => setAutoOrbit((v) => !v)}
                 disabled={reducedMotion}
+                active={autoOrbit && !reducedMotion}
                 title={
                   reducedMotion
                     ? 'Auto-orbit disabled by prefers-reduced-motion'
                     : 'Toggle gentle camera orbit'
                 }
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-xs text-slate-300 transition hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 {autoOrbit && !reducedMotion ? (
                   <Pause className="h-3.5 w-3.5" aria-hidden="true" />
@@ -520,34 +537,31 @@ export function ManifoldCanvas3D({
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
                 <span className="hidden sm:inline">Orbit</span>
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={() => resetCameraFnRef.current?.()}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-xs text-slate-300 transition hover:border-slate-500"
                 title="Reset 3D camera angle"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Reset</span>
-              </button>
+              </Button>
             </>
           )}
-          <button
-            type="button"
-            onClick={() => setForce2DFallback((v) => !v)}
+          <Button
+            variant="secondary"
+            size="sm"
+            active={use2D}
             aria-pressed={use2D}
             disabled={!webglSupported}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-              use2D
-                ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-100'
-                : 'border-slate-700/80 bg-slate-900/90 text-slate-300 hover:border-slate-500'
-            }`}
+            onClick={() => setForce2DFallback((v) => !v)}
           >
             <Grid className="h-3.5 w-3.5" aria-hidden="true" />
-            2D Fallback
-          </button>
+            <span>2D View</span>
+          </Button>
         </div>
-      </div>
+      </PanelHeader>
 
       {/* Main 3D Canvas OR Accessible 2D SVG Fallback */}
       {use2D ? (
@@ -558,45 +572,52 @@ export function ManifoldCanvas3D({
             selectedLayerIdx={selectedLayerIdx}
             viewMode={viewMode}
             palette={palette}
+            theme={theme}
             webglUnavailable={!webglSupported}
             onSelectLayer={onSelectLayer}
           />
         </div>
       ) : (
-        <div className="relative min-h-[440px] flex-1 bg-[#050912]">
+        <div className="relative min-h-[440px] flex-1 bg-[var(--bg-viewport)]">
           <div
             ref={containerRef}
-            className="h-[460px] w-full cursor-grab active:cursor-grabbing lg:h-[520px]"
+            className="h-[460px] w-full cursor-grab active:cursor-grabbing lg:h-[500px]"
             aria-label="Interactive Three.js 3D Riemannian pullback manifold surface"
           />
 
-          {/* Top-left floating active layer HUD */}
+          {/* Top-left architectural active layer HUD */}
           {activeLayer && (
-            <div className="pointer-events-none absolute top-3 left-3 max-w-xs rounded-xl border border-slate-700/70 bg-slate-950/85 px-3 py-2 backdrop-blur-sm">
-              <div className="flex items-center justify-between gap-3">
-                <span className="font-mono text-xs font-semibold text-cyan-300">
+            <div className="pointer-events-none absolute top-3 left-3 min-w-[216px] rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 px-3 py-2 backdrop-blur-xs">
+              <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-1.5">
+                <span className="font-mono text-xs font-semibold text-[var(--text-primary)]">
                   {activeLayer.layer_name}
                 </span>
-                <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                  Layer {activeLayer.layer_idx + 1}/{layers.length}
+                <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                  {activeLayer.layer_idx + 1} / {layers.length}
                 </span>
               </div>
-              <div className="mt-1.5 grid grid-cols-3 gap-2 font-mono text-[11px]">
+              <div className="mt-1.5 grid grid-cols-3 gap-2.5 font-mono text-[11px] tabular-nums">
                 <div>
-                  <div className="text-[10px] text-slate-400">MSA Dist</div>
-                  <div className="font-semibold text-amber-300">
+                  <div className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
+                    d_SR
+                  </div>
+                  <div className="font-semibold text-[var(--text-primary)]">
                     {activeLayer.msa_distance.toFixed(3)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-400">Lin CKA</div>
-                  <div className="font-semibold text-emerald-300">
+                  <div className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
+                    CKA
+                  </div>
+                  <div className="font-semibold text-[var(--text-primary)]">
                     {activeLayer.cka_linear.toFixed(3)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-400">Gap</div>
-                  <div className="font-semibold text-cyan-200">
+                  <div className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Gap
+                  </div>
+                  <div className="font-semibold text-[var(--text-primary)]">
                     {activeLayer.divergence_gap >= 0 ? '+' : ''}
                     {activeLayer.divergence_gap.toFixed(3)}
                   </div>
@@ -605,36 +626,36 @@ export function ManifoldCanvas3D({
             </div>
           )}
 
-          {/* Bottom legend & axis guide */}
-          <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-slate-950/80 px-3 py-2 text-[11px] text-slate-300 backdrop-blur-sm">
-            <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-slate-400">
+          {/* Bottom axes guide & colorbar legend */}
+          <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2 rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-3 py-1.5 backdrop-blur-xs">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-[var(--text-muted)]">
               <span>X: Layer Depth (0..{Math.max(mesh.nLayers - 1, 0)})</span>
-              <span>·</span>
-              <span>Y: Eigen-Modes (λ₁..λ{mesh.nModes})</span>
-              <span>·</span>
+              <span aria-hidden="true">·</span>
+              <span>Y: Eigen-Mode λ₁..λ{mesh.nModes}</span>
+              <span aria-hidden="true">·</span>
               <span>
-                Z: {viewMode === 'msa' ? 'Intrinsic MSA Distortion' : 'Extrinsic 1 − CKA'}
+                Z: {viewMode === 'msa' ? 'Distortion (MSA)' : 'Distortion (1 − CKA)'}
               </span>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-[10px] text-slate-400">0.0</span>
+            <div className="flex items-center gap-1.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+              <span>0.0</span>
               <span
-                className="h-2 w-24 rounded-full border border-slate-700"
+                className="h-2 w-20 rounded-[2px] border border-[var(--border-subtle)]"
                 style={{ background: paletteGradientCss(palette) }}
               />
-              <span className="font-mono text-[10px] text-slate-400">1.0</span>
+              <span>1.0</span>
             </div>
           </div>
         </div>
       )}
 
-      {/* Layer Scrubber Strip (keyboard accessible) */}
-      <div className="flex flex-wrap items-center gap-3 border-t border-slate-800/80 bg-slate-950/70 px-4 py-2.5">
+      {/* Compact Bottom Layer Focus Scrubber */}
+      <div className="flex items-center gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 py-2">
         <label
           htmlFor="layer-scrubber"
-          className="font-mono text-xs font-medium text-slate-300"
+          className="shrink-0 font-mono text-[11px] font-medium text-[var(--text-secondary)]"
         >
-          Layer Focus:
+          Layer Focus
         </label>
         <input
           id="layer-scrubber"
@@ -643,12 +664,12 @@ export function ManifoldCanvas3D({
           max={Math.max(layers.length - 1, 0)}
           value={selectedLayerIdx}
           onChange={(e) => onSelectLayer(Number(e.target.value))}
-          className="h-1.5 flex-1 cursor-pointer accent-cyan-400"
+          className="h-1 flex-1 cursor-pointer accent-[var(--accent)]"
         />
-        <span className="min-w-[110px] text-right font-mono text-xs text-cyan-200">
+        <span className="min-w-[96px] text-right font-mono text-[11px] font-medium tabular-nums text-[var(--text-primary)]">
           {activeLayer?.layer_name ?? `layer.${selectedLayerIdx}`}
         </span>
       </div>
-    </section>
+    </Panel>
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Send, X } from 'lucide-react';
 import type { StudySummary } from '../types/atlas';
+import { Button } from './ui/Button';
 
 interface SubmitManifestModalProps {
   isOpen: boolean;
@@ -9,6 +10,9 @@ interface SubmitManifestModalProps {
 }
 
 const DEFAULT_ENDPOINT = '/api/v1/submissions';
+
+const INPUT_CLASS =
+  'mt-1 w-full rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none';
 
 export function SubmitManifestModal({
   isOpen,
@@ -108,175 +112,172 @@ export function SubmitManifestModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="submit-manifest-title"
     >
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700/90 bg-[#0a1120] p-5 shadow-2xl">
-        <div className="flex items-start justify-between gap-3">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)]">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-3">
           <div>
-            <h2 id="submit-manifest-title" className="text-base font-semibold text-slate-100">
-              Submit Community Benchmark Manifest (Opt-In)
+            <h2
+              id="submit-manifest-title"
+              className="text-sm font-semibold text-[var(--text-primary)]"
+            >
+              Submit Benchmark Manifest (Opt-In)
             </h2>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
               Metadata-only JSON pointer to a public GitHub or Hugging Face report. Never uploads
               model weights or private files.
             </p>
           </div>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={onClose}
             aria-label="Close submission modal"
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            className="h-7 w-7 px-0"
           >
             <X className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
 
-        {degradedMessage && (
-          <div
-            role="status"
-            className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-950/35 px-3 py-2.5 text-xs text-amber-200"
-          >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
-            <span>{degradedMessage}</span>
-          </div>
-        )}
-
-        {errorMessage && (
-          <div
-            role="alert"
-            className="mt-3 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200"
-          >
-            {errorMessage}
-          </div>
-        )}
-
-        {successId && (
-          <div
-            role="status"
-            className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/40 px-3 py-2.5 text-xs text-emerald-200"
-          >
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-            <span>
-              Manifest queued for review! Submission ID:{' '}
-              <code className="font-mono">{successId}</code>
-            </span>
-          </div>
-        )}
-
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3 text-xs">
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block">
-              <span className="text-slate-300">Study Slug</span>
-              <input
-                required
-                value={studyId}
-                onChange={(e) => setStudyId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#050912] px-2.5 py-1.5 font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
-              />
-            </label>
-            <label className="block">
-              <span className="text-slate-300">Engine</span>
-              <select
-                value={engine}
-                onChange={(e) =>
-                  setEngine(e.target.value as 'continuous' | 'statistical' | 'auto')
-                }
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#050912] px-2.5 py-1.5 text-slate-100 focus:border-cyan-400 focus:outline-none"
-              >
-                <option value="statistical">statistical (Fisher-Rao)</option>
-                <option value="continuous">continuous (Pullback JVP)</option>
-                <option value="auto">auto</option>
-              </select>
-            </label>
-          </div>
-
-          <label className="block">
-            <span className="text-slate-300">Title</span>
-            <input
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-[#050912] px-2.5 py-1.5 text-slate-100 focus:border-cyan-400 focus:outline-none"
-            />
-          </label>
-
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block">
-              <span className="text-slate-300">Model A ID</span>
-              <input
-                required
-                value={modelA}
-                onChange={(e) => setModelA(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#050912] px-2.5 py-1.5 font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
-              />
-            </label>
-            <label className="block">
-              <span className="text-slate-300">Model B ID</span>
-              <input
-                required
-                value={modelB}
-                onChange={(e) => setModelB(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#050912] px-2.5 py-1.5 font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
-              />
-            </label>
-          </div>
-
-          <label className="block">
-            <span className="text-slate-300">
-              Public Report URL (strictly https://github.com/… or https://huggingface.co/…)
-            </span>
-            <input
-              required
-              type="url"
-              value={reportUrl}
-              onChange={(e) => setReportUrl(e.target.value)}
-              placeholder="https://huggingface.co/datasets/org/manifolddiff-report"
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-[#050912] px-2.5 py-1.5 font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
-            />
-          </label>
-
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block">
-              <span className="text-slate-300">Handle (optional)</span>
-              <input
-                value={handle}
-                onChange={(e) => setHandle(e.target.value)}
-                placeholder="@researcher"
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#050912] px-2.5 py-1.5 font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
-              />
-            </label>
-            <label className="block">
-              <span className="text-slate-300">Notes (optional)</span>
-              <input
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Key layer observation"
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#050912] px-2.5 py-1.5 text-slate-100 focus:border-cyan-400 focus:outline-none"
-              />
-            </label>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-700 px-3.5 py-1.5 text-slate-300 hover:bg-slate-800"
+        <div className="p-4">
+          {degradedMessage && (
+            <div
+              role="status"
+              className="mb-3 flex items-start gap-2 rounded-[5px] border border-[var(--signal-warn-border)] bg-[var(--signal-warn-bg)] px-3 py-2 text-xs text-[var(--signal-warn-text)]"
             >
-              Close
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/50 bg-cyan-500/20 px-4 py-1.5 font-semibold text-cyan-50 transition hover:bg-cyan-500/30 disabled:opacity-50"
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{degradedMessage}</span>
+            </div>
+          )}
+
+          {errorMessage && (
+            <div
+              role="alert"
+              className="mb-3 rounded-[5px] border border-[var(--signal-danger-border)] bg-[var(--signal-danger-bg)] px-3 py-2 text-xs text-[var(--signal-danger-text)]"
             >
-              <Send className="h-3.5 w-3.5" aria-hidden="true" />
-              {submitting ? 'Submitting…' : 'Submit Metadata'}
-            </button>
-          </div>
-        </form>
+              {errorMessage}
+            </div>
+          )}
+
+          {successId && (
+            <div
+              role="status"
+              className="mb-3 flex items-center gap-2 rounded-[5px] border border-[var(--signal-ok-border)] bg-[var(--signal-ok-bg)] px-3 py-2 text-xs text-[var(--signal-ok-text)]"
+            >
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                Manifest queued for review. ID: <code className="font-mono">{successId}</code>
+              </span>
+            </div>
+          )}
+
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="text-[var(--text-secondary)]">Study Slug</span>
+                <input
+                  required
+                  value={studyId}
+                  onChange={(e) => setStudyId(e.target.value)}
+                  className={`${INPUT_CLASS} font-mono`}
+                />
+              </label>
+              <label className="block">
+                <span className="text-[var(--text-secondary)]">Engine</span>
+                <select
+                  value={engine}
+                  onChange={(e) =>
+                    setEngine(e.target.value as 'continuous' | 'statistical' | 'auto')
+                  }
+                  className={INPUT_CLASS}
+                >
+                  <option value="statistical">statistical (Fisher-Rao)</option>
+                  <option value="continuous">continuous (Pullback JVP)</option>
+                  <option value="auto">auto</option>
+                </select>
+              </label>
+            </div>
+
+            <label className="block">
+              <span className="text-[var(--text-secondary)]">Title</span>
+              <input
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className={INPUT_CLASS}
+              />
+            </label>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="text-[var(--text-secondary)]">Model A ID</span>
+                <input
+                  required
+                  value={modelA}
+                  onChange={(e) => setModelA(e.target.value)}
+                  className={`${INPUT_CLASS} font-mono`}
+                />
+              </label>
+              <label className="block">
+                <span className="text-[var(--text-secondary)]">Model B ID</span>
+                <input
+                  required
+                  value={modelB}
+                  onChange={(e) => setModelB(e.target.value)}
+                  className={`${INPUT_CLASS} font-mono`}
+                />
+              </label>
+            </div>
+
+            <label className="block">
+              <span className="text-[var(--text-secondary)]">
+                Public Report URL (https://github.com/… or https://huggingface.co/…)
+              </span>
+              <input
+                required
+                type="url"
+                value={reportUrl}
+                onChange={(e) => setReportUrl(e.target.value)}
+                placeholder="https://huggingface.co/datasets/org/manifolddiff-report"
+                className={`${INPUT_CLASS} font-mono`}
+              />
+            </label>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="text-[var(--text-secondary)]">Handle (optional)</span>
+                <input
+                  value={handle}
+                  onChange={(e) => setHandle(e.target.value)}
+                  placeholder="@researcher"
+                  className={`${INPUT_CLASS} font-mono`}
+                />
+              </label>
+              <label className="block">
+                <span className="text-[var(--text-secondary)]">Notes (optional)</span>
+                <input
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Key layer observation"
+                  className={INPUT_CLASS}
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-3">
+              <Button variant="secondary" size="md" onClick={onClose}>
+                Close
+              </Button>
+              <Button type="submit" variant="primary" size="md" disabled={submitting}>
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                {submitting ? 'Submitting…' : 'Submit Metadata'}
+              </Button>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
   );

@@ -5,6 +5,22 @@ export const MAX_LOCAL_REPORT_BYTES = 50 * 1024 * 1024; // 50 MiB client RAM saf
 
 export type ViewMode = 'msa' | 'cka';
 export type ColorPalette = 'viridis' | 'cividis';
+export type ThemeMode = 'dark' | 'light';
+
+export type StudyProvenanceKind = 'paper-repro' | 'local-proxy' | 'local-report';
+
+const PAPER_REPRO_IDS = new Set([
+  'paper-repro-rich-vs-lazy',
+  'paper-repro-rnn-vs-ssm',
+]);
+
+export function classifyStudyProvenance(
+  studyId: string,
+  source: 'atlas' | 'local-json' | 'local-parquet' = 'atlas',
+): StudyProvenanceKind {
+  if (source !== 'atlas') return 'local-report';
+  return PAPER_REPRO_IDS.has(studyId) ? 'paper-repro' : 'local-proxy';
+}
 
 export const provenanceSchema = z.object({
   schema_version: z.literal(SCHEMA_VERSION),
