@@ -1,0 +1,11 @@
+id: ts-no-inner-html
+language: typescript
+severity: error
+message: "Avoid direct innerHTML assignment (CWE-79 XSS)."
+rule:
+  all:
+    - pattern: $EL.innerHTML = $VAL
+    - not:
+        any:
+          - pattern: "$EL.innerHTML = ''"
+          - pattern: '$EL.innerHTML = ""'

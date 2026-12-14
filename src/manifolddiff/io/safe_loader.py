@@ -48,8 +48,29 @@ class SafeLoadPolicy:
             raise UnsafeCheckpointError(msg)
 
 
+def _validate_symlink_target(path: Path, policy: SafeLoadPolicy) -> None:
+    """Reject symlinks escaping their parent directory or spoofing checkpoint suffixes."""
+    resolved = path.resolve(strict=False)
+    parent_dir = path.parent.resolve(strict=False)
+    if not resolved.is_relative_to(parent_dir):
+        msg = f"Blocked symlink checkpoint {path.name!r} escaping parent directory ({parent_dir})."
+        raise UnsafeCheckpointError(msg)
+    if resolved.suffix.lower() != path.suffix.lower():
+        validate_checkpoint_path(resolved, policy)
+
+
 def validate_checkpoint_path(path: Path, policy: SafeLoadPolicy) -> None:
     """Validate a checkpoint file path against ``policy`` before deserialization."""
+    if not policy.weights_only and not policy.allow_unsafe_pickle:
+        msg = (
+            "Refusing weights_only=False without explicit allow_unsafe_pickle=True "
+            "(CWE-502 pickle RCE protection)."
+        )
+        raise UnsafeCheckpointError(msg)
+
+    if path.is_symlink():
+        _validate_symlink_target(path, policy)
+
     suffix = path.suffix.lower()
 
     if policy.trust_remote_code:
@@ -131,9 +152,12 @@ def safe_load_state_dict(
     active_policy = policy if policy is not None else SafeLoadPolicy()
     validate_checkpoint_path(path, active_policy)
 
-    if not path.is_file():
+    if not path.exists():
         msg = f"Checkpoint file not found: {path}"
         raise FileNotFoundError(msg)
+    if not path.is_file():
+        msg = f"Checkpoint path is not a regular file: {path}"
+        raise UnsafeCheckpointError(msg)
 
     if path.suffix.lower() in SAFETENSORS_SUFFIXES:
         return _load_safetensors_file(path)
@@ -141,6 +165,12 @@ def safe_load_state_dict(
     if active_policy.weights_only:
         loaded: object = torch.load(path, map_location="cpu", weights_only=True)
     else:
+        if not active_policy.allow_unsafe_pickle:
+            msg = (
+                "Refusing weights_only=False without explicit allow_unsafe_pickle=True "
+                "(CWE-502 pickle RCE protection)."
+            )
+            raise UnsafeCheckpointError(msg)
         loaded = torch.load(path, map_location="cpu", weights_only=False)
 
     return _validate_tensor_state_dict(loaded, path)

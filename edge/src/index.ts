@@ -23,8 +23,12 @@ export type RateLimiterFn = (
 ) => Promise<RateLimitResult>;
 
 const ALLOWED_HOSTS = new Set(['github.com', 'huggingface.co']);
+export const MAX_SUBMISSION_BODY_BYTES = 16 * 1024;
 
 function isAllowedPublicReportUrl(rawUrl: string): boolean {
+  if (/(?:^|\/)\.\.(?:\/|$)|%2e%2e/i.test(rawUrl)) {
+    return false;
+  }
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -32,6 +36,9 @@ function isAllowedPublicReportUrl(rawUrl: string): boolean {
     return false;
   }
   if (parsed.protocol !== 'https:') {
+    return false;
+  }
+  if (parsed.port !== '') {
     return false;
   }
   if (!ALLOWED_HOSTS.has(parsed.hostname.toLowerCase())) {
@@ -178,10 +185,7 @@ export function createApp(options?: { rateLimiter?: RateLimiterFn }): Hono<{ Bin
   });
 
   app.post('/api/v1/submissions', async (c) => {
-    const clientIp =
-      c.req.header('CF-Connecting-IP') ??
-      c.req.header('X-Forwarded-For')?.split(',')[0]?.trim() ??
-      '127.0.0.1';
+    const clientIp = c.req.header('CF-Connecting-IP')?.trim() || '127.0.0.1';
 
     const rl = await rateLimiter(clientIp, c.env);
     c.header('X-RateLimit-Limit', String(rl.limit));
@@ -201,9 +205,53 @@ export function createApp(options?: { rateLimiter?: RateLimiterFn }): Hono<{ Bin
       );
     }
 
+    const contentLengthHeader = c.req.header('Content-Length');
+    if (contentLengthHeader !== undefined) {
+      const declaredBytes = Number.parseInt(contentLengthHeader, 10);
+      if (
+        !Number.isFinite(declaredBytes) ||
+        declaredBytes < 0 ||
+        declaredBytes > MAX_SUBMISSION_BODY_BYTES
+      ) {
+        return c.json(
+          {
+            ok: false,
+            error: 'payload_too_large',
+            message: `Request body exceeds the ${MAX_SUBMISSION_BODY_BYTES}-byte limit.`,
+          },
+          413,
+        );
+      }
+    }
+
+    let rawText: string;
+    try {
+      const rawBuffer = await c.req.arrayBuffer();
+      if (rawBuffer.byteLength > MAX_SUBMISSION_BODY_BYTES) {
+        return c.json(
+          {
+            ok: false,
+            error: 'payload_too_large',
+            message: `Request body exceeds the ${MAX_SUBMISSION_BODY_BYTES}-byte limit.`,
+          },
+          413,
+        );
+      }
+      rawText = new TextDecoder().decode(rawBuffer);
+    } catch {
+      return c.json(
+        {
+          ok: false,
+          error: 'invalid_json',
+          message: 'Request body must be valid JSON.',
+        },
+        400,
+      );
+    }
+
     let body: unknown;
     try {
-      body = await c.req.json();
+      body = JSON.parse(rawText);
     } catch {
       return c.json(
         {
@@ -234,7 +282,7 @@ export function createApp(options?: { rateLimiter?: RateLimiterFn }): Hono<{ Bin
     const id = crypto.randomUUID();
     const createdAtUtc = new Date().toISOString();
 
-    if (c.env.DB) {
+    if (c.env?.DB) {
       await c.env.DB.prepare(
         `INSERT INTO submissions (
           id, study_id, title, model_a_id, model_b_id, report_url, engine,

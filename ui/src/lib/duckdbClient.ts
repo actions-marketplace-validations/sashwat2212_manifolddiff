@@ -15,7 +15,9 @@ export interface DuckDbRuntimeInfo {
 
 const READ_ONLY_PREFIX_RE = /^\s*(SELECT|WITH|DESCRIBE|SUMMARIZE|SHOW)\b/i;
 const FORBIDDEN_SQL_RE =
-  /\b(ATTACH|DETACH|COPY|EXPORT|IMPORT|INSTALL|LOAD|CREATE|DROP|ALTER|INSERT|UPDATE|DELETE|TRUNCATE|CALL|PRAGMA|SET|VACUUM)\b/i;
+  /\b(ATTACH|DETACH|COPY|EXPORT|IMPORT|INSTALL|LOAD|CREATE|DROP|ALTER|INSERT|UPDATE|DELETE|TRUNCATE|CALL|PRAGMA|SET|VACUUM|HTTPFS)\b/i;
+const FORBIDDEN_EXTERNAL_IO_RE =
+  /(?:https?|s3|gs|hf|ftp|file):\/\/|\b(read_csv|read_csv_auto|read_parquet|read_json|read_json_auto|read_ndjson|read_ndjson_auto|read_text|read_blob|parquet_scan|parquet_metadata|parquet_schema|glob|sniff_csv|iceberg_scan|delta_scan|sqlite_scan|postgres_scan|mysql_scan|duckdb_secrets|current_setting|getenv)\s*\(/i;
 
 /**
  * Strictly enforce read-only single-statement SQL queries in the browser sandbox.
@@ -33,6 +35,11 @@ export function assertReadOnlySql(sql: string): string {
   }
   if (FORBIDDEN_SQL_RE.test(trimmed)) {
     throw new Error('Write, DDL, PRAGMA, COPY, and extension statements are blocked in read-only mode.');
+  }
+  if (FORBIDDEN_EXTERNAL_IO_RE.test(trimmed)) {
+    throw new Error(
+      'Remote URLs, external file readers, and filesystem functions are blocked in read-only mode.',
+    );
   }
   return trimmed;
 }

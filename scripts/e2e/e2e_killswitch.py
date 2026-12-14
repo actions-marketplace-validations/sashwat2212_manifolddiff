@@ -5,12 +5,13 @@ from __future__ import annotations
 import importlib
 import logging
 import os
+import re
 import subprocess
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final, Protocol, cast
 
 if TYPE_CHECKING:
@@ -25,6 +26,9 @@ _HTTP_OK_MIN: Final[int] = 200
 _HTTP_OK_MAX: Final[int] = 300
 _HTTP_SERVER_ERROR_MIN: Final[int] = 500
 _HTTP_SERVER_ERROR_MAX: Final[int] = 600
+_LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "localhost", "::1"})
+_APIKEY_QUERY_RE: Final[re.Pattern[str]] = re.compile(r"(apikey=)[^&\s'\"]+", re.IGNORECASE)
+_BEARER_HEADER_RE: Final[re.Pattern[str]] = re.compile(r"(Bearer\s+)[^\s'\"]+", re.IGNORECASE)
 
 
 class _S3ClientProtocol(Protocol):
@@ -61,8 +65,8 @@ class _HfHubModuleProtocol(Protocol):
 class E2EKillSwitchConfig:
     """Configuration for the E2E Networks REST API node-termination kill-switch."""
 
-    api_key: str
-    auth_token: str
+    api_key: str = field(repr=False)
+    auth_token: str = field(repr=False)
     project_id: str
     node_id: str
     api_base_url: str = DEFAULT_E2E_API_BASE_URL
@@ -122,17 +126,36 @@ def zero_resource_audit_checklist() -> str:
     return checklist
 
 
+def _sanitize_secret_text(text: str, *, api_key: str = "", auth_token: str = "") -> str:
+    """Redact API keys and bearer tokens from URLs, logs, and exception messages."""
+    sanitized = _APIKEY_QUERY_RE.sub(r"\1[REDACTED]", text)
+    sanitized = _BEARER_HEADER_RE.sub(r"\1[REDACTED]", sanitized)
+    for secret in (api_key, auth_token):
+        if secret:
+            sanitized = sanitized.replace(secret, "[REDACTED]")
+            quoted = urllib.parse.quote(secret, safe="")
+            if quoted != secret:
+                sanitized = sanitized.replace(quoted, "[REDACTED]")
+    return sanitized
+
+
 def _build_delete_url(cfg: E2EKillSwitchConfig) -> str:
     parsed = urllib.parse.urlparse(cfg.api_base_url)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        msg = f"Invalid E2E API base URL (expected http/https): {cfg.api_base_url!r}"
+    host = (parsed.hostname or "").lower()
+    scheme_ok = parsed.scheme == "https" or (parsed.scheme == "http" and host in _LOOPBACK_HOSTS)
+    if not scheme_ok or not parsed.netloc or parsed.username or parsed.password:
+        msg = (
+            "Invalid E2E API base URL (expected https://, or http:// only for "
+            f"localhost/127.0.0.1 without embedded credentials): {cfg.api_base_url!r}"
+        )
         raise ValueError(msg)
     node_seg = urllib.parse.quote(cfg.node_id, safe="")
     query = urllib.parse.urlencode(
         {"apikey": cfg.api_key, "project_id": cfg.project_id},
         quote_via=urllib.parse.quote,
     )
-    return f"{cfg.api_base_url.rstrip('/')}/nodes/{node_seg}/?{query}"
+    clean_base = urllib.parse.urlunparse(parsed._replace(query="", fragment="")).rstrip("/")
+    return f"{clean_base}/nodes/{node_seg}/?{query}"
 
 
 def _trigger_poweroff_fallback(node_id: str, reason: str) -> str:
@@ -197,7 +220,9 @@ def terminate_e2e_node(
         raise ValueError(msg)
 
     url = _build_delete_url(cfg)
-    redacted_endpoint = f"{cfg.api_base_url.rstrip('/')}/nodes/{cfg.node_id}/"
+    parsed_base = urllib.parse.urlparse(cfg.api_base_url)
+    clean_base = urllib.parse.urlunparse(parsed_base._replace(query="", fragment="")).rstrip("/")
+    redacted_endpoint = f"{clean_base}/nodes/{cfg.node_id}/"
 
     if dry_run:
         msg = (
@@ -225,7 +250,12 @@ def terminate_e2e_node(
 
     for attempt in range(1, max_retries + 1):
         attempts = attempt
-        ok, status, retryable, detail = _send_delete_once(url, headers, cfg.timeout_s)
+        ok, status, retryable, raw_detail = _send_delete_once(url, headers, cfg.timeout_s)
+        detail = _sanitize_secret_text(
+            raw_detail,
+            api_key=cfg.api_key,
+            auth_token=cfg.auth_token,
+        )
         if status is not None:
             last_status = status
         if ok:
