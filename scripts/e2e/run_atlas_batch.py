@@ -10,10 +10,12 @@ import inspect
 import json
 import logging
 import os
+import re
 import signal
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -69,6 +71,9 @@ COMPLETION_MARKER_NAME: Final[str] = ".completed.json"
 _HTTP_OK: Final[int] = 200
 _DRY_RUN_SAMPLES: Final[int] = 8
 _DRY_RUN_PROBES: Final[int] = 4
+_HF_REPO_ID_RE: Final[re.Pattern[str]] = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)?$"
+)
 
 
 class PreemptionError(Exception):
@@ -92,9 +97,27 @@ class BatchRunSummary:
     elapsed_s: float
 
 
+def _validate_hf_repo_id(repo_id: str) -> str:
+    """Strictly validate a Hugging Face ``repo_id`` against path traversal and URL injection."""
+    if (
+        not repo_id
+        or repo_id != repo_id.strip()
+        or ".." in repo_id
+        or not _HF_REPO_ID_RE.fullmatch(repo_id)
+    ):
+        msg = f"Invalid Hugging Face repo_id: {repo_id!r}"
+        raise ValueError(msg)
+    return repo_id
+
+
 def _default_hf_access_checker(repo_id: str, hf_token: str) -> bool:
     """Check whether ``repo_id`` is accessible with ``hf_token`` via HF Hub REST API."""
-    url = f"https://huggingface.co/api/models/{repo_id}"
+    clean_repo_id = _validate_hf_repo_id(repo_id)
+    url = f"https://huggingface.co/api/models/{clean_repo_id}"
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.netloc != "huggingface.co":
+        msg = f"Refusing non-HuggingFace access check URL: {url!r}"
+        raise ValueError(msg)
     req = urllib.request.Request(
         url,
         headers={

@@ -1,0 +1,6 @@
+id: python-no-shell-true
+language: python
+severity: error
+message: "Avoid shell=True in Python calls (CWE-78 command injection). Use parameterized argv lists."
+rule:
+  pattern: $FUNC($$$, shell=True, $$$)

@@ -115,6 +115,11 @@ describe('ManifoldDiff Edge Submission Worker', () => {
       'http://github.com/org/repo',
       'https://github.com/only-one-segment',
       'https://github.com/org/../secret',
+      'https://github.com/org/repo/../../secret',
+      'https://github.com/org/%2e%2e/secret',
+      'https://github.com.evil.io/org/repo',
+      'https://user@github.com/org/repo',
+      'https://github.com:8443/org/repo',
       'javascript:alert(1)',
     ];
 
@@ -197,5 +202,83 @@ describe('ManifoldDiff Edge Submission Worker', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('POST /api/v1/submissions rejects oversized payloads (> 16 KiB) with HTTP 413', async () => {
+    const { db, inserts } = createMockD1();
+    const app = createApp({
+      rateLimiter: async () => ({ allowed: true, count: 1, limit: 10, retryAfterSeconds: 0 }),
+    });
+
+    const oversizedBody = JSON.stringify({
+      ...VALID_PAYLOAD,
+      notes: 'A'.repeat(20 * 1024),
+    });
+
+    const res = await app.request(
+      '/api/v1/submissions',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': String(oversizedBody.length),
+        },
+        body: oversizedBody,
+      },
+      { DB: db } as Env,
+    );
+
+    expect(res.status).toBe(413);
+    const body = (await res.json()) as { ok: boolean; error: string };
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('payload_too_large');
+    expect(inserts).toHaveLength(0);
+  });
+
+  it('POST /api/v1/submissions rejects oversized payloads even without Content-Length header', async () => {
+    const { db, inserts } = createMockD1();
+    const app = createApp({
+      rateLimiter: async () => ({ allowed: true, count: 1, limit: 10, retryAfterSeconds: 0 }),
+    });
+
+    const oversizedBody = JSON.stringify({
+      ...VALID_PAYLOAD,
+      notes: 'B'.repeat(20 * 1024),
+    });
+
+    const res = await app.request(
+      '/api/v1/submissions',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: oversizedBody,
+      },
+      { DB: db } as Env,
+    );
+
+    expect(res.status).toBe(413);
+    expect(inserts).toHaveLength(0);
+  });
+
+  it('POST /api/v1/submissions ignores spoofable X-Forwarded-For and relies on CF-Connecting-IP', async () => {
+    const observedIps: string[] = [];
+    const app = createApp({
+      rateLimiter: async (clientIp) => {
+        observedIps.push(clientIp);
+        return { allowed: true, count: 1, limit: 10, retryAfterSeconds: 0 };
+      },
+    });
+
+    const res = await app.request('/api/v1/submissions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '198.51.100.99',
+      },
+      body: JSON.stringify(VALID_PAYLOAD),
+    });
+
+    expect(res.status).toBe(201);
+    expect(observedIps).toEqual(['127.0.0.1']);
   });
 });

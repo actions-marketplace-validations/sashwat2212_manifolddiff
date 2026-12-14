@@ -1,0 +1,6 @@
+id: ts-no-eval
+language: typescript
+severity: error
+message: "Avoid eval() in TypeScript (CWE-95 code injection)."
+rule:
+  pattern: eval($$$)

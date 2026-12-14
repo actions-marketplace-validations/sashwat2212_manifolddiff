@@ -1,0 +1,13 @@
+id: python-no-unsafe-yaml-load
+language: python
+severity: error
+message: "Avoid yaml.load() without SafeLoader/CSafeLoader (CWE-502). Use yaml.safe_load()."
+rule:
+  all:
+    - pattern: yaml.load($$$)
+    - not:
+        any:
+          - pattern: yaml.load($$$, Loader=yaml.SafeLoader, $$$)
+          - pattern: yaml.load($$$, Loader=SafeLoader, $$$)
+          - pattern: yaml.load($$$, Loader=yaml.CSafeLoader, $$$)
+          - pattern: yaml.load($$$, Loader=CSafeLoader, $$$)

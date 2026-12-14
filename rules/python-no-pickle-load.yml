@@ -1,0 +1,8 @@
+id: python-no-pickle-load
+language: python
+severity: error
+message: "Avoid pickle.load()/pickle.loads() (CWE-502 unsafe deserialization). Use safe_loader / safetensors."
+rule:
+  any:
+    - pattern: pickle.load($$$)
+    - pattern: pickle.loads($$$)

@@ -1,0 +1,7 @@
+id: tsx-no-dangerously-set-inner-html
+language: tsx
+severity: error
+message: "Avoid dangerouslySetInnerHTML in React TSX (CWE-79 XSS)."
+rule:
+  kind: jsx_attribute
+  regex: ^dangerouslySetInnerHTML
