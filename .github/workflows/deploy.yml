@@ -1,0 +1,70 @@
+name: Deploy Atlas
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ui/**"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: deploy-atlas
+  cancel-in-progress: false
+
+jobs:
+  deploy-atlas:
+    name: Build & Deploy Cloudflare Workers Static Assets
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install UI dependencies
+        run: npm --prefix ui ci
+
+      - name: Build UI bundle
+        run: npm --prefix ui run build
+
+      - name: Deploy to Cloudflare Workers Static Assets
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "Skipping Cloudflare deploy: CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set."
+            echo "deployed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          npx --prefix ui wrangler deploy
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Post-deploy smoke test
+        if: steps.deploy.outputs.deployed == 'true' && vars.ATLAS_PUBLIC_URL != ''
+        env:
+          ATLAS_PUBLIC_URL: ${{ vars.ATLAS_PUBLIC_URL }}
+        run: |
+          base_url="${ATLAS_PUBLIC_URL%/}"
+          root_status="$(curl -fsS -o /dev/null -w '%{http_code}' "${base_url}/")"
+          if [ "$root_status" != "200" ]; then
+            echo "FAIL: Expected HTTP 200 on ${base_url}/, got ${root_status}"
+            exit 1
+          fi
+          parquet_headers="$(curl -fsSI "${base_url}/data/qwen3b-bf16-vs-nf4/layers.parquet")"
+          if ! grep -iq '^content-type:.*application/vnd\.apache\.parquet' <<< "$parquet_headers"; then
+            echo "FAIL: Expected application/vnd.apache.parquet MIME type on layers.parquet"
+            printf '%s\n' "$parquet_headers"
+            exit 1
+          fi
+          echo "PASS: Post-deploy smoke test succeeded for ${base_url}."
