@@ -6,19 +6,24 @@ on:
   pull_request:
     branches: [main]
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   python-quality:
     name: Python Strict Gate (3.12)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      # actions/checkout v4.2.2
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      # astral-sh/setup-uv v5.4.2
-      - uses: astral-sh/setup-uv@a5368b077e3d420c457b377052f46a908090963b
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
 
@@ -37,3 +42,120 @@ jobs:
 
       - name: Test suite
         run: uv run pytest -q
+
+      - name: Python dependency vulnerability audit
+        run: uv run pip-audit
+
+  ui-quality:
+    name: Atlas UI Quality & Tier-0 Gates
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install UI dependencies
+        run: npm --prefix ui ci
+
+      - name: Audit UI dependencies
+        run: npm --prefix ui audit
+
+      - name: Typecheck & test UI
+        run: |
+          npm --prefix ui run typecheck
+          npm --prefix ui test
+
+      - name: Build UI bundle
+        run: npm --prefix ui run build
+
+      - name: Asset-size gate (<= 20 MiB per file)
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          limit = 20_971_520
+          dist = pathlib.Path("ui/dist")
+          oversized = []
+          for p in dist.rglob("*"):
+              if p.is_file():
+                  size = p.stat().st_size
+                  if size > limit:
+                      oversized.append((str(p), size))
+          if oversized:
+              for path, size in oversized:
+                  print(f"FAIL: {path} is {size} bytes (> {limit} bytes)")
+              sys.exit(1)
+          print("PASS: All ui/dist files are <= 20 MiB.")
+          PY
+
+      - name: Tier-0 zero-WASM gate (index.html)
+        run: |
+          if grep -iE '\.wasm|duckdb' ui/dist/index.html; then
+            echo "FAIL: ui/dist/index.html must not preload .wasm or duckdb assets."
+            exit 1
+          fi
+          echo "PASS: ui/dist/index.html contains zero .wasm or duckdb preloads."
+
+  edge-quality:
+    name: Edge Worker Quality
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: edge/package-lock.json
+
+      - name: Install edge dependencies
+        run: npm --prefix edge ci
+
+      - name: Audit edge dependencies
+        run: npm --prefix edge audit
+
+      - name: Typecheck & test edge worker
+        run: |
+          npm --prefix edge run typecheck
+          npm --prefix edge test
+
+  docker-smoke:
+    name: Docker Build & Non-Root Smoke
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: manifolddiff:ci-smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify non-root runtime & CLI
+        run: |
+          docker run --rm manifolddiff:ci-smoke version
+          uid="$(docker run --rm --entrypoint id manifolddiff:ci-smoke -u)"
+          if [ "$uid" != "10001" ]; then
+            echo "FAIL: Expected UID 10001, got $uid"
+            exit 1
+          fi
+          echo "PASS: Container runs as non-root UID $uid."
