@@ -207,7 +207,7 @@ export function ManifoldCanvas3D({
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
-    container.innerHTML = '';
+    container.replaceChildren();
     container.appendChild(renderer.domElement);
 
     // Neutral studio lighting (preserves scientific Viridis / Cividis color fidelity)
