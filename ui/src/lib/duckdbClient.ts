@@ -92,11 +92,11 @@ class LazyDuckDbClient {
       const bundle = await duckdb.selectBundle(singleThreadBundles);
       this.bundleType = bundle.mainModule.includes('-eh') ? 'eh' : 'mvp';
 
-      const workerUrl = URL.createObjectURL(
-        new Blob([`importScripts("${bundle.mainWorker!}");`], {
-          type: 'text/javascript',
-        }),
-      );
+      const workerResp = await fetch(bundle.mainWorker!);
+      if (!workerResp.ok) {
+        throw new Error(`Failed to fetch DuckDB-WASM worker (HTTP ${workerResp.status}).`);
+      }
+      const workerUrl = URL.createObjectURL(await workerResp.blob());
       const worker = new Worker(workerUrl);
       const logger = new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING);
       const db = new duckdb.AsyncDuckDB(logger, worker);
