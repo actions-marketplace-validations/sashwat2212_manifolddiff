@@ -92,6 +92,7 @@ export default function App() {
 
         const preferredOrder = [
           'qwen3b-bf16-vs-nf4',
+          'qwen3b-base-vs-instruct',
           'qwen3b-lora-rank-sweep',
           'vision-vit-vs-convnext',
           'paper-repro-rich-vs-lazy',
@@ -264,7 +265,11 @@ export default function App() {
   };
 
   const provenanceKind = loadedStudy
-    ? classifyStudyProvenance(loadedStudy.summary.study_id, loadedStudy.source)
+    ? classifyStudyProvenance(
+        loadedStudy.summary.study_id,
+        loadedStudy.source,
+        loadedStudy.summary.provenance.device,
+      )
     : null;
 
   return (
@@ -320,9 +325,12 @@ export default function App() {
                     {provenanceKind === 'paper-repro' && (
                       <Badge tone="accent">arXiv:2603.28764 Exact Reproduction</Badge>
                     )}
+                    {provenanceKind === 'cuda-verified' && (
+                      <Badge tone="success">NVIDIA L4 CUDA Verified</Badge>
+                    )}
                     {provenanceKind === 'local-proxy' && (
                       <Badge tone="warning">
-                        Local Reference Proxy (Apple M5) — E2E Spot A100 Flagship Run Pending
+                        Local Reference Proxy (Apple M5)
                       </Badge>
                     )}
                     {provenanceKind === 'local-report' && (

@@ -1,0 +1,23 @@
+{
+  "batch_size": 2,
+  "bench_iters": 5,
+  "chunk_size": 4096,
+  "chunked_aux_theoretical_mb": 2.0,
+  "chunked_ms": 32.156372600002214,
+  "chunked_peak_mb": 1017.39501953125,
+  "device": "cuda",
+  "hidden_dim": 2048,
+  "max_abs_diff_ref_vs_naive": 0.0002843024392999993,
+  "max_abs_diff_triton_vs_ref": 0.00030961874228063735,
+  "memory_reduction_ratio": 31.25,
+  "naive_aux_theoretical_mb": 62.5,
+  "naive_ms": 30.189590400004818,
+  "naive_peak_mb": 1180.2822265625,
+  "parity_ok": true,
+  "probes": 64,
+  "triton_active": true,
+  "triton_ms": 26.76669459997356,
+  "triton_peak_mb": 1013.26708984375,
+  "vocab_size": 128000,
+  "warmup_iters": 2
+}

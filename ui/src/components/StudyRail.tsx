@@ -17,8 +17,9 @@ interface StudyRailProps {
 
 const SHORT_NAMES: Record<string, string> = {
   'qwen3b-bf16-vs-nf4': 'BF16 vs NF4 (CKA Mirage)',
+  'qwen3b-base-vs-instruct': 'Base vs Instruct',
   'qwen3b-lora-rank-sweep': 'Base vs LoRA r=16',
-  'vision-vit-vs-convnext': 'ViT vs ConvNeXt',
+  'vision-vit-vs-convnext': 'DINOv2 vs ConvNeXt',
   'paper-repro-rich-vs-lazy': 'Rich vs Lazy MLP',
   'paper-repro-rnn-vs-ssm': 'GRU vs Linear SSM',
 };
@@ -57,8 +58,13 @@ export function StudyRail({
               <option value="__local__">{loadedStudy.summary.title} (Local RAM)</option>
             )}
             {studies.map((s) => {
-              const kind = classifyStudyProvenance(s.study_id);
-              const tag = kind === 'paper-repro' ? 'Paper Repro' : 'Local Proxy';
+              const kind = classifyStudyProvenance(s.study_id, 'atlas', s.provenance.device);
+              const tag =
+                kind === 'paper-repro'
+                  ? 'Paper Repro'
+                  : kind === 'cuda-verified'
+                    ? 'CUDA GPU'
+                    : 'Local Proxy';
               return (
                 <option key={s.study_id} value={s.study_id}>
                   {SHORT_NAMES[s.study_id] ?? s.title} [{tag}] · d={s.max_msa_distance.toFixed(3)}
@@ -104,7 +110,7 @@ export function StudyRail({
           <ul className="divide-y divide-[var(--border-subtle)]">
             {studies.map((study) => {
               const isActive = !isLocalActive && study.study_id === activeStudyId;
-              const kind = classifyStudyProvenance(study.study_id);
+              const kind = classifyStudyProvenance(study.study_id, 'atlas', study.provenance.device);
               const shortName = SHORT_NAMES[study.study_id] ?? study.title;
               const severityPct = Math.min(100, Math.max(4, Math.round(study.max_msa_distance * 100)));
 
@@ -136,8 +142,20 @@ export function StudyRail({
                     </div>
 
                     <div className="flex items-center justify-between gap-2">
-                      <Badge tone={kind === 'paper-repro' ? 'accent' : 'warning'}>
-                        {kind === 'paper-repro' ? 'Paper Repro' : 'Local Proxy'}
+                      <Badge
+                        tone={
+                          kind === 'paper-repro'
+                            ? 'accent'
+                            : kind === 'cuda-verified'
+                              ? 'success'
+                              : 'warning'
+                        }
+                      >
+                        {kind === 'paper-repro'
+                          ? 'Paper Repro'
+                          : kind === 'cuda-verified'
+                            ? 'CUDA GPU'
+                            : 'Local Proxy'}
                       </Badge>
                       <span className="truncate font-mono text-[10px] text-[var(--text-muted)]">
                         {study.layer_count}L · {study.provenance.engine}

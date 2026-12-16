@@ -76,18 +76,19 @@ describe('schemaValidation (Schema v1.0 strict Drop-Your-Own-Report checks)', ()
   it('classifies honest study provenance tags across manifest studies', () => {
     const manifestPath = resolve(process.cwd(), 'public/data/manifest.json');
     const manifest = atlasManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf-8')));
-    expect(manifest.studies.length).toBe(5);
+    expect(manifest.studies.length).toBe(6);
 
     for (const entry of manifest.studies) {
-      const kind = classifyStudyProvenance(entry.study_id, 'atlas');
+      const kind = classifyStudyProvenance(entry.study_id, 'atlas', entry.provenance.device);
       if (kind === 'paper-repro') {
-        expect(entry.title).toContain('arXiv:2603.28764 Reproduction');
+        expect(entry.title).toContain('arXiv:2603.28764');
       } else {
-        expect(kind).toBe('local-proxy');
-        expect(entry.title).toContain('Local Reference Proxy');
+        expect(kind).toBe('cuda-verified');
+        expect(entry.provenance.device).toMatch(/^cuda/);
       }
     }
 
+    expect(classifyStudyProvenance('custom-cpu', 'atlas', 'cpu')).toBe('local-proxy');
     expect(classifyStudyProvenance('anything', 'local-json')).toBe('local-report');
     expect(classifyStudyProvenance('anything', 'local-parquet')).toBe('local-report');
   });

@@ -7,7 +7,7 @@ export type ViewMode = 'msa' | 'cka';
 export type ColorPalette = 'viridis' | 'cividis';
 export type ThemeMode = 'dark' | 'light';
 
-export type StudyProvenanceKind = 'paper-repro' | 'local-proxy' | 'local-report';
+export type StudyProvenanceKind = 'paper-repro' | 'cuda-verified' | 'local-proxy' | 'local-report';
 
 const PAPER_REPRO_IDS = new Set([
   'paper-repro-rich-vs-lazy',
@@ -17,9 +17,12 @@ const PAPER_REPRO_IDS = new Set([
 export function classifyStudyProvenance(
   studyId: string,
   source: 'atlas' | 'local-json' | 'local-parquet' = 'atlas',
+  device?: string,
 ): StudyProvenanceKind {
   if (source !== 'atlas') return 'local-report';
-  return PAPER_REPRO_IDS.has(studyId) ? 'paper-repro' : 'local-proxy';
+  if (PAPER_REPRO_IDS.has(studyId)) return 'paper-repro';
+  if (device?.toLowerCase().startsWith('cuda')) return 'cuda-verified';
+  return 'local-proxy';
 }
 
 export const provenanceSchema = z.object({
