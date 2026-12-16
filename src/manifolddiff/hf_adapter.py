@@ -514,9 +514,14 @@ def _infer_hidden_dim(model: nn.Module, lm_head: torch.Tensor | None) -> int | N
         return int(lm_head.shape[1])
     getter = getattr(model, "get_input_embeddings", None)
     if callable(getter):
-        weight = _extract_2d_weight(getter())
-        if weight is not None:
-            return int(weight.shape[1])
+        try:
+            emb = getter()
+        except NotImplementedError:
+            emb = None
+        if emb is not None:
+            weight = _extract_2d_weight(emb)
+            if weight is not None:
+                return int(weight.shape[1])
     cfg = getattr(model, "config", None)
     for attr in ("hidden_size", "n_embd", "d_model"):
         val = getattr(cfg, attr, None)
@@ -735,10 +740,15 @@ def diff_hf_models(  # noqa: PLR0913
     lm_head_b = extract_lm_head_weight(model_b)
     resolved_engine = _resolve_engine_mode(engine, lm_head_a, lm_head_b)
 
+    is_vision_pair = _forward_signature_flags(model_a)[2] or _forward_signature_flags(model_b)[2]
     modality: Modality = (
-        "causal-lm"
-        if resolved_engine == "statistical" or _is_causal_lm_model(model_a, lm_head_a)
-        else "vision"
+        "vision"
+        if (resolved_engine == "continuous" and is_vision_pair)
+        else (
+            "causal-lm"
+            if resolved_engine == "statistical" or _is_causal_lm_model(model_a, lm_head_a)
+            else "vision"
+        )
     )
     device, dtype = _infer_model_device_dtype(model_a)
     inputs, prefix_embeds = _build_calibration_inputs(
