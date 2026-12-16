@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
-from typing import TYPE_CHECKING, Literal, Protocol, cast
+from typing import Literal, Protocol, cast
 
 import torch
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 FisherRaoBackend = Literal["auto", "triton", "torch"]
 
@@ -17,21 +14,6 @@ _TRITON_MAX_BLOCK_K = 128
 _TRITON_MIN_BLOCK_K = 16
 _TRITON_TILE_V = 128
 _MIN_DENOM = 1e-30
-
-
-class _TritonExpr(Protocol):
-    """Minimal static typing protocol for Triton tensor expressions inside JIT kernels."""
-
-    def __add__(self, other: object) -> _TritonExpr: ...
-    def __radd__(self, other: object) -> _TritonExpr: ...
-    def __sub__(self, other: object) -> _TritonExpr: ...
-    def __mul__(self, other: object) -> _TritonExpr: ...
-    def __rmul__(self, other: object) -> _TritonExpr: ...
-    def __lt__(self, other: object) -> _TritonExpr: ...
-    def __le__(self, other: object) -> _TritonExpr: ...
-    def __and__(self, other: object) -> _TritonExpr: ...
-    def __getitem__(self, key: object) -> _TritonExpr: ...
-    def to(self, dtype: object) -> _TritonExpr: ...
 
 
 class _TritonLauncher(Protocol):
@@ -46,78 +28,6 @@ class _TritonCompiledKernel(Protocol):
     def __getitem__(self, grid: tuple[int, ...]) -> _TritonLauncher: ...
 
 
-if TYPE_CHECKING:
-
-    class tl:  # noqa: N801
-        """Static typing shim for lazily imported ``triton.language``."""
-
-        type constexpr = int  # noqa: PYI042
-        float32: object
-
-        @staticmethod
-        def program_id(axis: int) -> _TritonExpr:
-            """Return Triton program ID along ``axis``."""
-            ...
-
-        @staticmethod
-        def arange(start: int, end: int) -> _TritonExpr:
-            """Return Triton contiguous integer range."""
-            ...
-
-        @staticmethod
-        def load(
-            pointer: object,
-            *,
-            mask: object = None,
-            other: object = None,
-        ) -> _TritonExpr:
-            """Load masked values from global memory."""
-            ...
-
-        @staticmethod
-        def store(pointer: object, value: object, *, mask: object = None) -> None:
-            """Store masked values to global memory."""
-            ...
-
-        @staticmethod
-        def max(x: _TritonExpr, axis: int) -> _TritonExpr:
-            """Compute max reduction along ``axis``."""
-            ...
-
-        @staticmethod
-        def sum(x: _TritonExpr, axis: int) -> _TritonExpr:
-            """Compute sum reduction along ``axis``."""
-            ...
-
-        @staticmethod
-        def exp(x: _TritonExpr) -> _TritonExpr:
-            """Compute elementwise exponential."""
-            ...
-
-        @staticmethod
-        def maximum(x: _TritonExpr, y: _TritonExpr) -> _TritonExpr:
-            """Compute elementwise maximum."""
-            ...
-
-        @staticmethod
-        def where(condition: object, x: object, y: object) -> _TritonExpr:
-            """Select elements conditionally."""
-            ...
-
-        @staticmethod
-        def trans(x: _TritonExpr) -> _TritonExpr:
-            """Transpose a 2D Triton block."""
-            ...
-
-        @staticmethod
-        def dot(a: _TritonExpr, b: _TritonExpr) -> _TritonExpr:
-            """Matrix multiply two 2D Triton blocks."""
-            ...
-
-else:
-    tl = None
-
-
 _compiled_triton_kernel: _TritonCompiledKernel | None = None
 
 
@@ -126,89 +36,12 @@ def is_triton_available() -> bool:
     return bool(torch.cuda.is_available() and importlib.util.find_spec("triton") is not None)
 
 
-def _fisher_rao_tile_kernel(  # noqa: PLR0913, PLR0917
-    z_ptr: _TritonExpr,
-    dz_ptr: _TritonExpr,
-    m_ptr: _TritonExpr,
-    l_ptr: _TritonExpr,
-    mu_ptr: _TritonExpr,
-    s_ptr: _TritonExpr,
-    stride_zb: int,
-    stride_zv: int,
-    stride_dzb: int,
-    stride_dzv: int,
-    stride_dzk: int,
-    stride_mub: int,
-    stride_muk: int,
-    stride_sb: int,
-    stride_sk1: int,
-    stride_sk2: int,
-    v_len: int,
-    k_dim: int,
-    block_v: tl.constexpr,
-    block_k: tl.constexpr,
-) -> None:
-    """Fused online softmax + first/second moment tile accumulation in FP32 SRAM.
-
-    Compiled lazily with ``triton.jit`` only when Triton and CUDA are available.
-    """
-    pid_b = tl.program_id(0)
-    offs_k = tl.arange(0, block_k)
-    mask_k = offs_k < k_dim
-
-    run_m = tl.load(m_ptr + pid_b).to(tl.float32)
-    run_l = tl.load(l_ptr + pid_b).to(tl.float32)
-
-    mu_ptrs = mu_ptr + pid_b * stride_mub + offs_k * stride_muk
-    run_mu = tl.load(mu_ptrs, mask=mask_k, other=0.0).to(tl.float32)
-
-    s_ptrs = s_ptr + pid_b * stride_sb + offs_k[:, None] * stride_sk1 + offs_k[None, :] * stride_sk2
-    mask_kk = mask_k[:, None] & mask_k[None, :]
-    run_s = tl.load(s_ptrs, mask=mask_kk, other=0.0).to(tl.float32)
-
-    for v_start in range(0, v_len, block_v):
-        offs_v = v_start + tl.arange(0, block_v)
-        mask_v = offs_v < v_len
-
-        z = tl.load(
-            z_ptr + pid_b * stride_zb + offs_v * stride_zv,
-            mask=mask_v,
-            other=-float("inf"),
-        ).to(tl.float32)
-        tile_m = tl.max(z, axis=0)
-        new_m = tl.maximum(run_m, tile_m)
-        alpha = tl.where(run_m <= -float("inf"), 0.0, tl.exp(run_m - new_m))
-        weights = tl.where(mask_v, tl.exp(z - new_m), 0.0)
-
-        dz_ptrs = (
-            dz_ptr
-            + pid_b * stride_dzb
-            + offs_v[:, None] * stride_dzv
-            + offs_k[None, :] * stride_dzk
-        )
-        dz = tl.load(dz_ptrs, mask=mask_v[:, None] & mask_k[None, :], other=0.0).to(tl.float32)
-        weighted_dz = weights[:, None] * dz
-
-        run_l = run_l * alpha + tl.sum(weights, axis=0)
-        run_mu = run_mu * alpha + tl.sum(weighted_dz, axis=0)
-        run_s = run_s * alpha + tl.dot(tl.trans(weighted_dz), dz)
-        run_m = new_m
-
-    tl.store(m_ptr + pid_b, run_m)
-    tl.store(l_ptr + pid_b, run_l)
-    tl.store(mu_ptrs, run_mu, mask=mask_k)
-    tl.store(s_ptrs, run_s, mask=mask_kk)
-
-
 def _get_compiled_triton_kernel() -> _TritonCompiledKernel:
-    """Lazily import Triton and compile :func:`_fisher_rao_tile_kernel` on first CUDA use."""
-    global _compiled_triton_kernel, tl  # noqa: PLW0603
+    """Lazily import the compiled Triton GPU DSL kernel on first CUDA use."""
+    global _compiled_triton_kernel  # noqa: PLW0603
     if _compiled_triton_kernel is None:
-        triton_mod = importlib.import_module("triton")
-        tl_mod = importlib.import_module("triton.language")
-        tl = cast("type[tl]", tl_mod)
-        jit_fn = cast("Callable[[object], _TritonCompiledKernel]", triton_mod.jit)
-        _compiled_triton_kernel = jit_fn(_fisher_rao_tile_kernel)
+        kernel_mod = importlib.import_module("manifolddiff.kernels._triton_kernel")
+        _compiled_triton_kernel = cast("_TritonCompiledKernel", kernel_mod.fisher_rao_tile_kernel)
     return _compiled_triton_kernel
 
 

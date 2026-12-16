@@ -115,7 +115,11 @@ ignore = [
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
 include = ["src", "tests"]
+exclude = ["src/manifolddiff/kernels/_triton_kernel.py"]
 reportMissingTypeStubs = false
+
+[tool.ty.src]
+exclude = ["src/manifolddiff/kernels/_triton_kernel.py"]
 
 [tool.ty.terminal]
 error-on-warning = true
