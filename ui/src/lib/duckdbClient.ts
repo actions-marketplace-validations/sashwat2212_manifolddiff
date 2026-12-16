@@ -53,7 +53,6 @@ function detectMobileDevice(): boolean {
 }
 
 class LazyDuckDbClient {
-  private duckdbMod: typeof DuckDBNamespace | null = null;
   private db: DuckDBNamespace.AsyncDuckDB | null = null;
   private conn: DuckDBNamespace.AsyncDuckDBConnection | null = null;
   private initPromise: Promise<void> | null = null;
@@ -81,7 +80,6 @@ class LazyDuckDbClient {
     this.initPromise = (async () => {
       // Dynamic import ensures ZERO .wasm or DuckDB JS is downloaded on initial page load.
       const duckdb = await import('@duckdb/duckdb-wasm');
-      this.duckdbMod = duckdb;
 
       const allBundles = duckdb.getJsDelivrBundles();
       // Strictly exclude COI/pthreads bundle so zero COOP/COEP headers are required
@@ -151,29 +149,23 @@ class LazyDuckDbClient {
 
     const db = this.db!;
     const conn = this.conn!;
-    const duckdb = this.duckdbMod!;
 
-    const registerUrlOrBuffer = async (virtualName: string, relUrl: string) => {
+    const registerBufferFromUrl = async (virtualName: string, relUrl: string) => {
       const absUrl = new URL(relUrl, window.location.origin).toString();
-      try {
-        await db.registerFileURL(virtualName, absUrl, duckdb.DuckDBDataProtocol.HTTP, false);
-        await conn.query(`SELECT 1 FROM read_parquet('${virtualName}') LIMIT 1`);
-      } catch {
-        // Fallback to direct buffer mount (works cleanly offline/service-worker/dev proxies)
-        const resp = await fetch(absUrl);
-        if (!resp.ok) {
-          throw new Error(`Failed to fetch ${relUrl} (HTTP ${resp.status}).`);
-        }
-        const buf = new Uint8Array(await resp.arrayBuffer());
-        await db.registerFileBuffer(virtualName, buf);
+      const resp = await fetch(absUrl);
+      if (!resp.ok) {
+        throw new Error(`Failed to fetch ${relUrl} (HTTP ${resp.status}).`);
       }
+      const buf = new Uint8Array(await resp.arrayBuffer());
+      await db.dropFile(virtualName).catch(() => {});
+      await db.registerFileBuffer(virtualName, buf);
     };
 
-    await registerUrlOrBuffer('layers.parquet', layersUrl);
+    await registerBufferFromUrl('layers.parquet', layersUrl);
     await conn.query("CREATE OR REPLACE VIEW layers AS SELECT * FROM read_parquet('layers.parquet');");
 
     if (samplesUrl) {
-      await registerUrlOrBuffer('samples.parquet', samplesUrl);
+      await registerBufferFromUrl('samples.parquet', samplesUrl);
       await conn.query("CREATE OR REPLACE VIEW samples AS SELECT * FROM read_parquet('samples.parquet');");
     } else {
       await conn.query(
@@ -194,6 +186,7 @@ class LazyDuckDbClient {
 
     const bytes = new Uint8Array(await file.arrayBuffer());
     const virtualName = 'local_layers.parquet';
+    await db.dropFile(virtualName).catch(() => {});
     await db.registerFileBuffer(virtualName, bytes);
     await conn.query(`CREATE OR REPLACE VIEW layers AS SELECT * FROM read_parquet('${virtualName}');`);
     await conn.query(
