@@ -3,6 +3,8 @@
 **Intrinsic Geometry `git diff` for Neural Checkpoints, LoRA Adapters & Quantized Models**  
 *Python / PyTorch / Triton implementation & interactive 3D Web Atlas for NeurIPS 2026 Best Paper **Metric Similarity Analysis (MSA)** (`arXiv:2603.28764`).*
 
+**Live 3D Model Geometry Atlas (`$0/mo` Cloudflare Global Edge):** [`https://manifolddiff-atlas.sashwat2212.workers.dev`](https://manifolddiff-atlas.sashwat2212.workers.dev)
+
 > **Note:** `ManifoldDiff` is an independent Python / PyTorch / Triton ML systems library for comparing neural network checkpoint geometries—distinct from Julia's automatic differentiation package `JuliaManifolds/ManifoldDiff.jl`.
 
 ---

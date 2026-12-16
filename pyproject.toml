@@ -67,7 +67,7 @@ e2e = [
 manifolddiff = "manifolddiff.cli:app"
 
 [project.urls]
-Homepage = "https://github.com/sashwat2212/manifolddiff"
+Homepage = "https://manifolddiff-atlas.sashwat2212.workers.dev"
 Repository = "https://github.com/sashwat2212/manifolddiff"
 Issues = "https://github.com/sashwat2212/manifolddiff/issues"
 
