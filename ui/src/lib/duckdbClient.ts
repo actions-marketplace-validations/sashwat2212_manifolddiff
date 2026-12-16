@@ -101,7 +101,26 @@ class LazyDuckDbClient {
       const logger = new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING);
       const db = new duckdb.AsyncDuckDB(logger, worker);
 
-      await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+      await new Promise<void>((resolve, reject) => {
+        const onWorkerError = (ev: ErrorEvent) => {
+          worker.terminate();
+          reject(
+            new Error(
+              `DuckDB-WASM worker failed to load (${ev.message || 'network or CSP error'}).`,
+            ),
+          );
+        };
+        worker.addEventListener('error', onWorkerError, { once: true });
+        db.instantiate(bundle.mainModule, bundle.pthreadWorker)
+          .then(() => {
+            worker.removeEventListener('error', onWorkerError);
+            resolve();
+          })
+          .catch((err: unknown) => {
+            worker.removeEventListener('error', onWorkerError);
+            reject(err);
+          });
+      });
       URL.revokeObjectURL(workerUrl);
 
       const conn = await db.connect();

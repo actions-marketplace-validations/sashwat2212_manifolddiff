@@ -88,8 +88,11 @@ pip install "manifolddiff[hf]"
 # Verify environment, torch/triton backends, and SPD solver
 manifolddiff verify-env
 
-# Reproduce the NeurIPS 2026 rich-vs-lazy experiment & emit Parquet + HTML + Atlas bundle
-manifolddiff demo --study rich-vs-lazy --out ./runs/rich-vs-lazy
+# Reproduce the NeurIPS 2026 rich-vs-lazy experiment & emit Parquet + JSON report
+manifolddiff diff --demo-study rich-vs-lazy --out ./runs/rich-vs-lazy
+
+# Inspect layerwise MSA vs CKA in the terminal
+manifolddiff inspect ./runs/rich-vs-lazy/layers.parquet
 
 # Structured JSON logging for CI pipelines
 manifolddiff --log-format json verify-env
@@ -99,14 +102,14 @@ manifolddiff --log-format json verify-env
 
 ```python
 import torch
-from manifolddiff import DiffConfig, diff_models
+from manifolddiff import DiffConfig, diff_modules
 
 cfg = DiffConfig(engine="continuous", probes=16, seed=42, study_id="my-diff")
-report = diff_models(
+report = diff_modules(
     model_a,
     model_b,
     inputs=probe_batch,
-    layers=["layer1", "layer2"],
+    layer_names=["layer1", "layer2"],
     config=cfg,
 )
 print(report.summary_dict())
