@@ -740,7 +740,7 @@ def diff_hf_models(  # noqa: PLR0913
     lm_head_b = extract_lm_head_weight(model_b)
     resolved_engine = _resolve_engine_mode(engine, lm_head_a, lm_head_b)
 
-    is_vision_pair = _forward_signature_flags(model_a)[2] or _forward_signature_flags(model_b)[2]
+    is_vision_pair = _forward_signature_flags(model_a)[1] or _forward_signature_flags(model_b)[1]
     modality: Modality = (
         "vision"
         if (resolved_engine == "continuous" and is_vision_pair)
