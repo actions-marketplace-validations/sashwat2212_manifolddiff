@@ -369,8 +369,17 @@ def _extract_tensor_output(output: object, layer_name: str) -> torch.Tensor:
 
 
 def _forward_signature_flags(model: nn.Module) -> tuple[bool, bool, bool]:
+    target: nn.Module = model
+    get_base = getattr(model, "get_base_model", None)
+    if callable(get_base):
+        try:
+            base_candidate = get_base()
+        except Exception:  # noqa: BLE001
+            base_candidate = None
+        if isinstance(base_candidate, nn.Module):
+            target = base_candidate
     try:
-        params = inspect.signature(model.forward).parameters
+        params = inspect.signature(target.forward).parameters
     except (TypeError, ValueError):
         return False, False, False
     return (
