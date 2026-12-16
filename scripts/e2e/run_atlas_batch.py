@@ -560,8 +560,8 @@ def _apply_deterministic_lora(
 def _run_live_vision_study(seed: int, opts: _LiveStudyOptions) -> DiffReport:
     model_a, model_b = resolve_vision_pair(os.environ.get("HF_TOKEN"))
     return diff_hf_models(
-        HFModelSpec(repo_or_path=model_a),
-        HFModelSpec(repo_or_path=model_b),
+        HFModelSpec(repo_or_path=model_a, dtype="float32"),
+        HFModelSpec(repo_or_path=model_b, dtype="float32"),
         engine="continuous",
         max_layers=opts.max_layers,
         probes=opts.probes,
