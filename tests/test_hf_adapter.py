@@ -200,8 +200,9 @@ def test_discover_layers_canonical_patterns_subsampling_and_fallback() -> None:
 
     # 2. transformer.h.*
     gpt = nn.Module()
-    gpt.transformer = nn.Module()
-    gpt.transformer.h = nn.ModuleList([nn.Linear(4, 4) for _ in range(5)])
+    transformer = nn.Module()
+    transformer.h = nn.ModuleList([nn.Linear(4, 4) for _ in range(5)])
+    gpt.transformer = transformer
     assert discover_layers(gpt, max_layers=12) == [f"transformer.h.{i}" for i in range(5)]
 
     # 3. encoder.layer.* and encoder.stages.*

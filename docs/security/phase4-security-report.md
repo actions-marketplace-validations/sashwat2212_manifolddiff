@@ -22,7 +22,7 @@ Configuration: [`sgconfig.yml`](../../sgconfig.yml) loading 8 structural rules f
 | `tsx-no-inner-html` | TSX | Non-empty `.innerHTML = ...` XSS (CWE-79) | 0 |
 
 ### Intentional Opt-In Note
-- `ui/src/components/ManifoldCanvas3D.tsx:210` executes `container.innerHTML = '';` immediately before `container.appendChild(renderer.domElement)` to clear the Three.js WebGL mount node. Because the right-hand side is an empty string literal (zero untrusted data, non-XSS), `ts-no-inner-html` and `tsx-no-inner-html` explicitly exclude empty-string clears (`''` / `""`) while blocking all other `.innerHTML` assignments at `severity: error`. Replacing this line with `container.replaceChildren()` is recommended in a subsequent UI cleanup pass.
+- `ui/src/components/ManifoldCanvas3D.tsx` was subsequently updated in commit `39e01ed` to replace `container.innerHTML = '';` with `container.replaceChildren()`, eliminating the sole `.innerHTML` clear in the UI codebase.
 - Verification: `sg scan` exits with code `0` and `0` errors across the entire repository.
 
 ---
@@ -140,7 +140,36 @@ Collected via `supply-chain-risk-auditor` (`collect.py` + `render.py`) with auth
 
 ---
 
-## 4. Semgrep Static Analysis Scan (Pending Step 3 Approval Gate)
+## 4. Semgrep Static Analysis Scan (`run-all`, Completed 2026-12-16)
 
-> **Status:** Pending user approval of the Semgrep ruleset plan (Step 3 approval gate).  
-> Once approved, Semgrep scan results, SARIF summary, and TP/FP triage will be appended to this section.
+Executed via `semgrep 1.189.0` (OSS engine, `--metrics=off`, `--mode run-all`, `4` parallel jobs) across all `9` approved rulesets and merged to SARIF via `merge_sarif.py`. Raw scan artifacts were written outside the repository (`/tmp/manifolddiff-semgrep-1/`) and cloned third-party rule repos were removed after merging.
+
+### 4.1 Scan Coverage (`scans.json`)
+- **Result:** `9/9` scans succeeded, `0` failed, `0` skipped, `0` partial, `0` `coveredNothing`, `0` `oversized`.
+
+| Scope | Ruleset | Files Scanned | Raw Findings | Exit Code |
+|---|---|---:|---:|---:|
+| `all` | `p/secrets` | 152 | 0 | 0 |
+| `all` | `p/security-audit` | 152 | 2 | 0 |
+| `all` | `https://github.com/trailofbits/semgrep-rules` | 152 | 2 | 0 |
+| `docker` | `p/dockerfile` | 1 | 0 | 0 |
+| `python` | `p/bandit` | 29 | 6 | 0 |
+| `python` | `p/python` | 29 | 0 | 0 |
+| `typescript` | `p/react` | 29 | 0 | 0 |
+| `typescript` | `p/typescript` | 29 | 0 | 0 |
+| `yaml` | `p/github-actions` | 13 | 0 | 0 |
+
+### 4.2 Merged SARIF Triage (`8` Deduplicated Findings — `0` True Positives)
+
+| # | Rule ID | Location | Verdict | Evidence |
+|---|---|---|---|---|
+| 1 | `python.lang.security.audit.dynamic-urllib-use-detected` | `scripts/e2e/e2e_killswitch.py:191` | **FALSE POSITIVE** | URL is built exclusively by `_build_delete_url`, which enforces `https://` for all remote hosts (loopback-only `http://`), rejects `file://` and embedded credentials, and is covered by 6 regression tests in `tests/test_security_hardening.py`. |
+| 2 | `gitlab.bandit.B310-1` | `scripts/e2e/e2e_killswitch.py:191` | **FALSE POSITIVE** | Duplicate of #1 on the same hardened `urlopen` call. |
+| 3 | `python.lang.security.audit.dynamic-urllib-use-detected` | `scripts/e2e/run_atlas_batch.py:131` | **FALSE POSITIVE** | URL is pinned to `https://huggingface.co/api/models/{clean_repo_id}` after `_validate_hf_repo_id` regex validation and an explicit `parsed.scheme == "https" and parsed.netloc == "huggingface.co"` check (lines 115–120); covered by 10 regression tests in `tests/test_security_hardening.py`. |
+| 4 | `gitlab.bandit.B310-1` | `scripts/e2e/run_atlas_batch.py:131` | **FALSE POSITIVE** | Duplicate of #3 on the same pinned `urlopen` call. |
+| 5 | `trailofbits.python.pickles-in-pytorch` | `src/manifolddiff/io/safe_loader.py:166` | **FALSE POSITIVE** | Explicitly passes `weights_only=True` (safe default CWE-502 protection). |
+| 6 | `trailofbits.python.pickles-in-pytorch` | `src/manifolddiff/io/safe_loader.py:174` | **FALSE POSITIVE** | Intentional opt-in escape hatch guarded by `SafeLoadPolicy.__post_init__`, defense-in-depth `allow_unsafe_pickle=True` gate (lines 168–173), and symlink/suffix validation; covered by 4 regression tests in `tests/test_security_hardening.py`. |
+| 7 | `gitlab.bandit.B404` | `scripts/e2e/e2e_killswitch.py:9` | **FALSE POSITIVE** | Informational `import subprocess` notice; only invokes constant argv `["sudo", "-n", "poweroff"]` with `shell=False` and zero user input for Layer 2 kill-switch. |
+| 8 | `gitlab.bandit.B404` | `src/manifolddiff/api.py:5` | **FALSE POSITIVE** | Informational `import subprocess` notice; only invokes constant argv `["git", "rev-parse", "--short", "HEAD"]` with `shell=False` and zero user input for provenance SHA capture. |
+
+**Conclusion:** Phase 4 security hardening passes with `0` unresolved true positives across `ast-grep`, Semgrep (`9` rulesets), sharp-edges manual audit, and `supply-chain-risk-auditor`.

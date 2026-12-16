@@ -3,6 +3,10 @@
 **Intrinsic Geometry `git diff` for Neural Checkpoints, LoRA Adapters & Quantized Models**  
 *Python / PyTorch / Triton implementation & interactive 3D Web Atlas for NeurIPS 2026 Best Paper **Metric Similarity Analysis (MSA)** (`arXiv:2603.28764`).*
 
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Python 3.11–3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](pyproject.toml)
+[![Live Atlas](https://img.shields.io/badge/Live_Atlas-Cloudflare_Edge-f38020.svg)](https://manifolddiff-atlas.sashwat2212.workers.dev)
+
 **Live 3D Model Geometry Atlas (`$0/mo` Cloudflare Global Edge):** [`https://manifolddiff-atlas.sashwat2212.workers.dev`](https://manifolddiff-atlas.sashwat2212.workers.dev)
 
 > **Note:** `ManifoldDiff` is an independent Python / PyTorch / Triton ML systems library for comparing neural network checkpoint geometries—distinct from Julia's automatic differentiation package `JuliaManifolds/ManifoldDiff.jl`.
@@ -11,14 +15,48 @@
 
 ## Why ManifoldDiff?
 
-Standard similarity checks like **CKA** and **RSA** compare extrinsic Euclidean embeddings. As proven in the **NeurIPS 2026 Best Paper** (*Geometry-Aware Similarity Metrics for Neural Representations on Riemannian and Statistical Manifolds*, Cayco-Gajic & Pellegrino, `arXiv:2603.28764`), two checkpoints can share **>0.95 CKA** while experiencing severe **intrinsic Riemannian geometry distortion** after LoRA fine-tuning, INT4/NF4 quantization, or post-training alignment.
+Standard similarity checks like **CKA** and **RSA** compare extrinsic Euclidean embeddings. As proven in the **NeurIPS 2026 Best Paper** (*Geometry-Aware Similarity Metrics for Neural Representations on Riemannian and Statistical Manifolds*, Cayco-Gajic & Pellegrino, `arXiv:2603.28764`), two checkpoints can share **>0.99 CKA** while experiencing severe **intrinsic Riemannian geometry distortion** after LoRA fine-tuning, INT4/NF4 quantization, or post-training alignment.
+
+On a real NVIDIA L4 run comparing `Qwen/Qwen2.5-3B` (BF16) against its 4-bit NF4 quantized counterpart (`model.layers.0`), **Linear CKA reports `0.9989`** (nearly identical), while **Fisher-Rao MSA Similarity drops to `0.0136`** ($d_{\mathrm{SR}} = 0.9988$, a **`+0.9853` CKA blind-spot gap**).
 
 `ManifoldDiff` turns MSA into a production ML systems toolkit:
-- **Engine A (Continuous Riemannian Pullback):** Exact JVP & Hutchinson pullback metrics $G_\varphi(p) = J_\varphi(p)^\top J_\varphi(p)$ for vision (ViT/ConvNeXt), diffusion latents, and continuous-input RNN vs. S4D/SSM dynamics.
-- **Engine B (Statistical Manifold Fisher-Rao Mode for LLMs/LoRAs/INT4):** Exact Fisher-Rao pullbacks over next-token probability simplexes via a **3-tier AD dispatcher** (FlashAttention & NF4/INT4 safe) and a **vocabulary-chunked fused `@triton.jit` kernel** (`<15 MB` auxiliary HBM at $V=128\text{k}$).
-- **Strict `float64` SPD Geometry & Baselines:** Bounded Spectral-Ratio Pseudodistance $d_{\mathrm{SR}} = 1 - \sqrt{\lambda_m / \lambda_1} \in [0, 1]$, MSA Similarity ($1 - d_{\mathrm{SR}}$), Hilbert projective distance, Linear/RBF CKA, RSA, AIRM, Log-Euclidean, and Bures-Wasserstein.
-- **Safe-by-Default Loading:** Enforces `safetensors`, `weights_only=True`, and `trust_remote_code=False` by default.
-- **Zero-Server-Cost 3D "Model Geometry Atlas":** Static-first Three.js + lazy single-threaded DuckDB-WASM observatory with 100% offline **Drop-Your-Own `.parquet`/`.json`** report inspection.
+- **Engine A (Continuous Riemannian Pullback):** Exact JVP & Hutchinson pullback metrics $G_\varphi(p) = J_\varphi(p)^\top J_\varphi(p)$ for vision (`DINOv2` vs. `ConvNeXt`), diffusion latents, and continuous-input RNN vs. S4D/SSM dynamics.
+- **Engine B (Statistical Manifold Fisher-Rao Mode for LLMs/LoRAs/INT4):** Exact Fisher-Rao pullbacks over next-token probability simplexes via a **3-tier AD dispatcher** (`exact_dual_jvp` → `functorch_jvp` → `central_fd`, FlashAttention & NF4/INT4 safe) and a **vocabulary-chunked fused `@triton.jit` kernel** (`2.00 MiB` auxiliary buffer vs. `62.50 MiB` naive dense at $V = 128\text{k}$).
+- **Strict `float64` SPD Geometry & Baselines:** Bounded Spectral-Ratio Pseudodistance $d_{\mathrm{SR}} = 1 - \sqrt{\lambda_m / \lambda_1} \in [0, 1]$, MSA Similarity ($1 - d_{\mathrm{SR}}$), Hilbert projective distance, Linear/RBF CKA, RSA, AIRM, Log-Euclidean, and Bures-Wasserstein with bootstrap CIs.
+- **Safe-by-Default Loading:** Enforces `safetensors`, `weights_only=True`, symlink escape guards, and `trust_remote_code=False` by default.
+- **Zero-Server-Cost 3D "Model Geometry Atlas":** Static-first Three.js + lazy single-threaded DuckDB-WASM observatory (`0` bytes WASM on initial load) with 100% offline **Drop-Your-Own `.parquet`/`.json`** report inspection.
+
+---
+
+## Live NVIDIA L4 Flagship Atlas Results
+
+All 6 studies below were computed on **NVIDIA L4 (24 GB VRAM, CUDA 12.8)**, SHA-256 verified (`31/31` artifacts), and are live for interactive 3D inspection at [`https://manifolddiff-atlas.sashwat2212.workers.dev`](https://manifolddiff-atlas.sashwat2212.workers.dev):
+
+| Study | Checkpoints | Engine / AD Tier | Layers | Mean CKA | Mean $d_{\mathrm{SR}}$ | Max $d_{\mathrm{SR}}$ | Max CKA Blind-Spot Gap |
+|---|---|---|---:|---:|---:|---:|---:|
+| `qwen3b-bf16-vs-nf4` | `Qwen/Qwen2.5-3B` BF16 vs. 4-bit NF4 | `statistical` / `central_fd` | 8 | 0.8640 | 0.9496 | **0.9988** | **+0.9853** |
+| `qwen3b-base-vs-instruct` | `Qwen/Qwen2.5-3B` vs. `Instruct` | `statistical` / `exact_dual_jvp` | 8 | 0.8647 | 0.7106 | **0.8750** | **+0.7897** |
+| `qwen3b-lora-rank-sweep` | `Qwen/Qwen2.5-3B` vs. PEFT LoRA `r=16` | `statistical` / `exact_dual_jvp` | 8 | 0.8510 | 0.7710 | **0.9398** | **+0.7656** |
+| `vision-vit-vs-convnext` | `facebook/dinov2-base` vs. `convnext-base-224` | `continuous` / `exact_dual_jvp` | 4 | 0.8674 | 0.5026 | **0.7638** | **+0.5950** |
+| `paper-repro-rich-vs-lazy` | Rich vs. Lazy Regime MLP (NeurIPS Sec. 4.1) | `continuous` / `exact_dual_jvp` | 2 | 0.7617 | 0.7897 | **0.9814** | **+0.6111** |
+| `paper-repro-rnn-vs-ssm` | Continuous RNN vs. Linear SSM (NeurIPS Sec. 4.2) | `continuous` / `exact_dual_jvp` | 1 | 0.5984 | 0.5598 | **0.5598** | **+0.1582** |
+
+---
+
+## Live NVIDIA L4 Triton CUDA Benchmarks
+
+Measured on NVIDIA L4 (`torch 2.11.0+cu128`, `triton 3.6.0`, `chunk_size=4096`, `atol=1e-4, rtol=1e-4`, IEEE fp32 accumulation):
+
+| Shape | Backend | Mean Latency | Peak VRAM | Aux `(B,V,k)` Buffer | Parity vs. Ref |
+|---|---|---:|---:|---:|---|
+| `B=4, V=32768, d=2048, k=32` | **Triton CUDA Fused** | **7.267 ms** (`1.40×` vs. chunked) | **269.27 MiB** | **2.00 MiB** (`8.0×` lower) | **PASS** (`6.589e-05`) |
+| `B=4, V=32768, d=2048, k=32` | PyTorch Chunked Ref | 10.138 ms | 273.38 MiB | 2.00 MiB | — |
+| `B=4, V=32768, d=2048, k=32` | Naive Dense `(B,V,k)` | 9.985 ms | 330.25 MiB | 16.00 MiB | PASS (`5.323e-05`) |
+| `B=2, V=128000, d=2048, k=64` | **Triton CUDA Fused** | **26.767 ms** (`1.20×` vs. chunked) | **1013.27 MiB** | **2.00 MiB** (`31.2×` lower) | **PASS** (`3.096e-04`) |
+| `B=2, V=128000, d=2048, k=64` | PyTorch Chunked Ref | 32.156 ms | 1017.40 MiB | 2.00 MiB | — |
+| `B=2, V=128000, d=2048, k=64` | Naive Dense `(B,V,k)` | 30.190 ms | 1180.28 MiB | 62.50 MiB | PASS (`2.843e-04`) |
+
+Full benchmark JSON & Markdown reports: [`docs/benchmarks/triton_l4_32k.md`](docs/benchmarks/triton_l4_32k.md) and [`docs/benchmarks/triton_l4_128k.md`](docs/benchmarks/triton_l4_128k.md).
 
 ---
 
@@ -34,26 +72,78 @@ flowchart LR
 
 ---
 
-## Quickstart (Development — Phase 0)
+## Quickstart
+
+### Install from PyPI
+
+```bash
+pip install manifolddiff
+# Optional Hugging Face / PEFT / BitsAndBytes extras:
+pip install "manifolddiff[hf]"
+```
+
+### Run Paper Reproduction & Generate a Local Atlas Bundle
+
+```bash
+# Verify environment, torch/triton backends, and SPD solver
+manifolddiff verify-env
+
+# Reproduce the NeurIPS 2026 rich-vs-lazy experiment & emit Parquet + HTML + Atlas bundle
+manifolddiff demo --study rich-vs-lazy --out ./runs/rich-vs-lazy
+
+# Structured JSON logging for CI pipelines
+manifolddiff --log-format json verify-env
+```
+
+### Python SDK
+
+```python
+import torch
+from manifolddiff import DiffConfig, diff_models
+
+cfg = DiffConfig(engine="continuous", probes=16, seed=42, study_id="my-diff")
+report = diff_models(
+    model_a,
+    model_b,
+    inputs=probe_batch,
+    layers=["layer1", "layer2"],
+    config=cfg,
+)
+print(report.summary_dict())
+```
+
+### Local Development & Verification
 
 ```bash
 uv sync --all-groups
-uv run manifolddiff verify-env
+uv run ruff check .
+uv run pyright
+uv run ty check src tests scripts
 uv run pytest -q
 ```
 
 ---
 
-## Planning & Architecture Documentation
+## Security & Hardening
+
+- **Static & Structural Analysis:** `0` findings across `ast-grep` (8 custom rules) and `0` true positives across Semgrep `run-all` (`9` rulesets including `p/security-audit`, `p/secrets`, `p/bandit`, `p/github-actions`, and `trailofbits/semgrep-rules`).
+- **Supply Chain:** `0` known CVEs across `43` direct and `337` registry-verified transitive dependencies (`Python`, `ui/`, `edge/`).
+- **CI/CD Hardening:** SHA-pinned GitHub Actions, PyPI OIDC Trusted Publishing (zero long-lived API tokens), non-root multi-stage container (`uid=10001`), `0` `actionlint` errors, `0` `zizmor` findings.
+- Full report: [`docs/security/phase4-security-report.md`](docs/security/phase4-security-report.md).
+
+---
+
+## Documentation
 
 - [00_master_charter_and_scope.md](docs/00_master_charter_and_scope.md) — Charter, Problem Statement & Scope
 - [01_brd.md](docs/01_brd.md) — Business Requirements Document
 - [02_frd_and_nfr.md](docs/02_frd_and_nfr.md) — Functional & Non-Functional Requirements
 - [03_architecture_and_solution_design.md](docs/03_architecture_and_solution_design.md) — System Architecture & Solution Design
-- [04_implementation_and_work_plan.md](docs/04_implementation_and_work_plan.md) — 14-Day Implementation Plan & Closure Criteria
+- [04_implementation_and_work_plan.md](docs/04_implementation_and_work_plan.md) — Implementation Plan & Closure Criteria
 - [05_handoffs_and_cockpit_playbook.md](docs/05_handoffs_and_cockpit_playbook.md) — Handoffs & Cockpit Playbook
 - [06_marketing_and_gtm_playbook.md](docs/06_marketing_and_gtm_playbook.md) — Marketing & GTM Playbook
 - [math_verification.md](docs/math_verification.md) — Primary `arXiv:2603.28764` Equation Verification Record
+- [operator_setup_guide.md](docs/operator_setup_guide.md) — Cloudflare, PyPI OIDC & E2E GPU Operator Guide
 
 ---
 
