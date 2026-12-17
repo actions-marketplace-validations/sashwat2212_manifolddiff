@@ -3,11 +3,18 @@
 **Intrinsic Geometry `git diff` for Neural Checkpoints, LoRA Adapters & Quantized Models**  
 *Python / PyTorch / Triton implementation & interactive 3D Web Atlas for NeurIPS 2026 Best Paper **Metric Similarity Analysis (MSA)** (`arXiv:2603.28764`).*
 
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![CI](https://github.com/sashwat2212/manifolddiff/actions/workflows/ci.yml/badge.svg)](https://github.com/sashwat2212/manifolddiff/actions/workflows/ci.yml)
+[![PyPI version](https://img.shields.io/pypi/v/manifolddiff.svg)](https://pypi.org/project/manifolddiff/)
+[![PyPI downloads](https://img.shields.io/pypi/dm/manifolddiff.svg)](https://pypi.org/project/manifolddiff/)
 [![Python 3.11–3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](pyproject.toml)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/sashwat2212/manifolddiff/blob/main/notebooks/quickstart_colab.ipynb)
 [![Live Atlas](https://img.shields.io/badge/Live_Atlas-Cloudflare_Edge-f38020.svg)](https://manifolddiff-atlas.sashwat2212.workers.dev)
+[![Docs](https://img.shields.io/badge/Docs-GitHub_Pages-2563eb.svg)](https://sashwat2212.github.io/manifolddiff/)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**Live 3D Model Geometry Atlas (`$0/mo` Cloudflare Global Edge):** [`https://manifolddiff-atlas.sashwat2212.workers.dev`](https://manifolddiff-atlas.sashwat2212.workers.dev)
+**Live 3D Model Geometry Atlas (`$0/mo` Cloudflare Global Edge):** [`https://manifolddiff-atlas.sashwat2212.workers.dev`](https://manifolddiff-atlas.sashwat2212.workers.dev) · **Documentation:** [`https://sashwat2212.github.io/manifolddiff/`](https://sashwat2212.github.io/manifolddiff/)
+
+[![ManifoldDiff 3D Model Geometry Atlas — Qwen2.5-3B BF16 vs 4-bit NF4 on NVIDIA L4](docs/assets/atlas-preview.png)](https://manifolddiff-atlas.sashwat2212.workers.dev)
 
 > **Note:** `ManifoldDiff` is an independent Python / PyTorch / Triton ML systems library for comparing neural network checkpoint geometries—distinct from Julia's automatic differentiation package `JuliaManifolds/ManifoldDiff.jl`.
 

@@ -1,0 +1,57 @@
+site_name: ManifoldDiff
+site_description: Python / PyTorch / Triton intrinsic geometry git diff for neural checkpoints, LoRA adapters & quantized models (NeurIPS 2026 MSA, arXiv:2603.28764).
+site_url: https://sashwat2212.github.io/manifolddiff/
+repo_url: https://github.com/sashwat2212/manifolddiff
+repo_name: sashwat2212/manifolddiff
+
+theme:
+  name: material
+  palette:
+    - scheme: slate
+      primary: black
+      accent: blue
+      toggle:
+        icon: material/brightness-7
+        name: Switch to light mode
+    - scheme: default
+      primary: black
+      accent: blue
+      toggle:
+        icon: material/brightness-4
+        name: Switch to dark mode
+  features:
+    - navigation.instant
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - tables
+  - toc:
+      permalink: true
+
+nav:
+  - Home: index.md
+  - Mathematics & Paper Verification: math_verification.md
+  - Benchmarks (NVIDIA L4):
+      - Triton CUDA V=32k: benchmarks/triton_l4_32k.md
+      - Triton CUDA V=128k: benchmarks/triton_l4_128k.md
+  - Security & Operations:
+      - Phase 4 Security Audit: security/phase4-security-report.md
+      - Operator Setup Guide: operator_setup_guide.md
+  - Architecture & Planning:
+      - Charter & Scope: 00_master_charter_and_scope.md
+      - Business Requirements (BRD): 01_brd.md
+      - Functional & Non-Functional (FRD/NFR): 02_frd_and_nfr.md
+      - Architecture & Solution Design: 03_architecture_and_solution_design.md
+      - Implementation & Work Plan: 04_implementation_and_work_plan.md
+      - Handoffs & Playbook: 05_handoffs_and_cockpit_playbook.md
+      - Marketing & GTM Playbook: 06_marketing_and_gtm_playbook.md

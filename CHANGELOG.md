@@ -2,6 +2,15 @@
 
 All notable changes to `ManifoldDiff` will be documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-17
+
+### Fixed
+- **Live 3D Atlas DuckDB-WASM SQL Explorer:** Updated `ui/public/_headers` CSP (`blob:` and `https://cdn.jsdelivr.net` in `script-src`; `https://extensions.duckdb.org` in `connect-src`) and switched Atlas Parquet mounting in `duckdbClient.ts` to direct `fetch` + `dropFile` + `registerFileBuffer`, eliminating browser worker/extension hangs (`5 rows` in `~50 ms`).
+- **README Quickstart:** Corrected CLI demo command (`manifolddiff diff --demo-study rich-vs-lazy`) and Python SDK symbol (`diff_modules(..., layer_names=...)`).
+
+### Added
+- **Repository & Documentation Polish:** `1280×640` OpenGraph / Twitter social preview card (`og-card.png`), live 3D Atlas hero screenshot and shields.io badges in `README.md`, one-click Google Colab notebook (`notebooks/quickstart_colab.ipynb`), MkDocs Material GitHub Pages site (`mkdocs.yml`, `.github/workflows/docs.yml`), GitHub Issue/PR templates, and grouped Dependabot configuration.
+
 ## [0.1.0] - 2026-12-16
 
 ### Added
