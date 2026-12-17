@@ -1,0 +1,50 @@
+name: Action Self-Test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "action.yml"
+      - ".github/workflows/action-test.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "action.yml"
+      - ".github/workflows/action-test.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  smoke-test-action:
+    name: Smoke-Test ManifoldDiff Marketplace Action
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: gate
+        uses: ./ # zizmor: ignore[self-repository]
+        with:
+          demo-study: rich-vs-lazy
+          probes: "6"
+          samples: "12"
+          seed: "42"
+          out-dir: "action-smoke-report"
+
+      - name: Verify Action outputs
+        env:
+          MAX_D_SR: ${{ steps.gate.outputs.max-msa-distance }}
+          MAX_GAP: ${{ steps.gate.outputs.max-divergence-gap }}
+          SUMMARY_JSON: ${{ steps.gate.outputs.summary-json }}
+          HTML_REPORT: ${{ steps.gate.outputs.html-report }}
+        run: |
+          set -euo pipefail
+          test -n "${MAX_D_SR}"
+          test -n "${MAX_GAP}"
+          test -f "${SUMMARY_JSON}"
+          test -f "${HTML_REPORT}"
+          echo "Verified Marketplace Action outputs: max_d_sr=${MAX_D_SR}, max_gap=${MAX_GAP}"

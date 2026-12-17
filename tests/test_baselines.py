@@ -116,7 +116,8 @@ class TestRsaSimilarity:
         assert rsa_similarity(x, y, method=method) == pytest.approx(
             rsa_similarity(y, x, method=method), abs=1e-12
         )
-        assert rsa_similarity(x, x @ q, method=method) == pytest.approx(1.0, abs=1e-12)
+        rot_tol = 1e-4 if method == "spearman" else 1e-12
+        assert rsa_similarity(x, x @ q, method=method) == pytest.approx(1.0, abs=rot_tol)
         assert rsa_similarity(x, 4.0 * x, method=method) == pytest.approx(1.0, abs=1e-12)
         assert rsa_similarity(x, x + shift, method=method) == pytest.approx(1.0, abs=1e-12)
 

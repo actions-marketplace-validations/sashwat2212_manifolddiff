@@ -1,0 +1,209 @@
+name: "ManifoldDiff Geometry Gate"
+description: "Intrinsic Riemannian & Fisher-Rao geometry git diff gate for neural checkpoints, LoRA adapters & quantized LLMs (NeurIPS 2026 MSA)."
+author: "Sashwat Sinha"
+
+branding:
+  icon: "activity"
+  color: "blue"
+
+inputs:
+  model-a:
+    description: "Optional Hugging Face repo ID or local checkpoint path for Model A."
+    required: false
+    default: ""
+  model-b:
+    description: "Optional Hugging Face repo ID or local checkpoint path for Model B."
+    required: false
+    default: ""
+  demo-study:
+    description: "Built-in arXiv:2603.28764 study when model-a/model-b are omitted (rich-vs-lazy or rnn-vs-ssm)."
+    required: false
+    default: "rich-vs-lazy"
+  engine:
+    description: "Geometry engine: auto, continuous, or statistical."
+    required: false
+    default: "auto"
+  layers:
+    description: "Optional comma-separated list of named layers to compare."
+    required: false
+    default: ""
+  lora-b:
+    description: "Optional PEFT LoRA adapter repo ID or local path applied to model-b."
+    required: false
+    default: ""
+  quantize-b:
+    description: "Optional quantization mode for model-b: none or nf4."
+    required: false
+    default: "none"
+  probes:
+    description: "Number of orthonormal tangent probes k (2..128)."
+    required: false
+    default: "8"
+  samples:
+    description: "Number of calibration samples N (>=2)."
+    required: false
+    default: "16"
+  seed:
+    description: "Deterministic RNG seed."
+    required: false
+    default: "42"
+  fail-on-msa-distance:
+    description: "Optional threshold in [0, 1]; fail the workflow with exit code 2 if max layer d_SR exceeds this value."
+    required: false
+    default: ""
+  out-dir:
+    description: "Output directory for layers.parquet, summary.json, and report.html."
+    required: false
+    default: "manifolddiff-report"
+  manifolddiff-version:
+    description: "PyPI version specifier for manifolddiff (e.g. '==0.1.1' or '' for latest)."
+    required: false
+    default: ""
+  install-hf-extras:
+    description: "Set to 'true' to install manifolddiff[hf] for Hugging Face / PEFT models."
+    required: false
+    default: "false"
+  post-pr-comment:
+    description: "Set to 'true' to post a Markdown CKA-vs-MSA summary comment on pull requests (requires pull-requests: write)."
+    required: false
+    default: "false"
+
+outputs:
+  max-msa-distance:
+    description: "Maximum layerwise spectral-ratio distance d_SR across evaluated layers."
+    value: ${{ steps.run-diff.outputs.max_msa_distance }}
+  max-divergence-gap:
+    description: "Maximum CKA minus MSA similarity blind-spot gap across evaluated layers."
+    value: ${{ steps.run-diff.outputs.max_divergence_gap }}
+  summary-json:
+    description: "Path to the generated Schema v1.0 summary.json."
+    value: ${{ steps.run-diff.outputs.summary_json }}
+  html-report:
+    description: "Path to the generated zero-CDN standalone report.html."
+    value: ${{ steps.run-diff.outputs.html_report }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: false
+
+    - name: Run ManifoldDiff Geometry Gate
+      id: run-diff
+      shell: bash
+      env:
+        INPUT_MODEL_A: ${{ inputs.model-a }}
+        INPUT_MODEL_B: ${{ inputs.model-b }}
+        INPUT_DEMO_STUDY: ${{ inputs.demo-study }}
+        INPUT_ENGINE: ${{ inputs.engine }}
+        INPUT_LAYERS: ${{ inputs.layers }}
+        INPUT_LORA_B: ${{ inputs.lora-b }}
+        INPUT_QUANTIZE_B: ${{ inputs.quantize-b }}
+        INPUT_PROBES: ${{ inputs.probes }}
+        INPUT_SAMPLES: ${{ inputs.samples }}
+        INPUT_SEED: ${{ inputs.seed }}
+        INPUT_FAIL_ON_MSA: ${{ inputs.fail-on-msa-distance }}
+        INPUT_OUT_DIR: ${{ inputs.out-dir }}
+        INPUT_VERSION: ${{ inputs.manifolddiff-version }}
+        INPUT_INSTALL_HF: ${{ inputs.install-hf-extras }}
+      run: |
+        set -euo pipefail
+        PKG="manifolddiff"
+        if [ "${INPUT_INSTALL_HF}" = "true" ]; then
+          PKG="manifolddiff[hf]"
+        fi
+        if [ -n "${INPUT_VERSION}" ]; then
+          PKG="${PKG}${INPUT_VERSION}"
+        fi
+
+        ARGS=(diff --engine "${INPUT_ENGINE}" --probes "${INPUT_PROBES}" --samples "${INPUT_SAMPLES}" --seed "${INPUT_SEED}" --out "${INPUT_OUT_DIR}")
+        if [ -n "${INPUT_MODEL_A}" ] && [ -n "${INPUT_MODEL_B}" ]; then
+          ARGS+=("${INPUT_MODEL_A}" "${INPUT_MODEL_B}")
+        else
+          ARGS+=(--demo-study "${INPUT_DEMO_STUDY}")
+        fi
+        if [ -n "${INPUT_LAYERS}" ]; then
+          ARGS+=(--layers "${INPUT_LAYERS}")
+        fi
+        if [ -n "${INPUT_LORA_B}" ]; then
+          ARGS+=(--lora-b "${INPUT_LORA_B}")
+        fi
+        if [ "${INPUT_QUANTIZE_B}" != "none" ] && [ -n "${INPUT_QUANTIZE_B}" ]; then
+          ARGS+=(--quantize-b "${INPUT_QUANTIZE_B}")
+        fi
+        if [ -n "${INPUT_FAIL_ON_MSA}" ]; then
+          ARGS+=(--fail-on-msa-distance "${INPUT_FAIL_ON_MSA}")
+        fi
+
+        DIFF_RC=0
+        uvx --from "${PKG}" manifolddiff "${ARGS[@]}" || DIFF_RC=$?
+
+        if [ -f "${INPUT_OUT_DIR}/layers.parquet" ]; then
+          uvx --from "${PKG}" manifolddiff export "${INPUT_OUT_DIR}/layers.parquet" --format html --out "${INPUT_OUT_DIR}/report.html" || true
+        fi
+
+        python3 - "${INPUT_OUT_DIR}" "${GITHUB_OUTPUT}" "${GITHUB_STEP_SUMMARY}" "${DIFF_RC}" <<'PY'
+        import json, pathlib, sys
+
+        out_dir = pathlib.Path(sys.argv[1])
+        gh_output = pathlib.Path(sys.argv[2])
+        gh_summary = pathlib.Path(sys.argv[3])
+        diff_rc = int(sys.argv[4])
+
+        summary_path = out_dir / "summary.json"
+        html_path = out_dir / "report.html"
+        if not summary_path.exists():
+            sys.exit(diff_rc if diff_rc != 0 else 1)
+
+        data = json.loads(summary_path.read_text(encoding="utf-8"))
+        layers = data.get("layers", [])
+        max_d_sr = max((float(r.get("msa_distance", 0.0)) for r in layers), default=0.0)
+        max_gap = max((float(r.get("divergence_gap", 0.0)) for r in layers), default=0.0)
+
+        with gh_output.open("a", encoding="utf-8") as fh:
+            fh.write(f"max_msa_distance={max_d_sr:.6f}\n")
+            fh.write(f"max_divergence_gap={max_gap:.6f}\n")
+            fh.write(f"summary_json={summary_path}\n")
+            fh.write(f"html_report={html_path}\n")
+
+        status = "FAILED (threshold exceeded)" if diff_rc == 2 else ("PASSED" if diff_rc == 0 else f"ERROR (rc={diff_rc})")
+        lines = [
+            f"### ManifoldDiff Geometry Gate — {status}",
+            "",
+            f"- **Study:** `{data.get('study_id', 'unknown')}` (`{data.get('provenance', {}).get('engine', 'auto')}` / `{data.get('provenance', {}).get('ad_backend', 'auto')}`)",
+            f"- **Max $d_{{\\mathrm{{SR}}}}$:** `{max_d_sr:.4f}` | **Max CKA Blind-Spot Gap:** `{max_gap:+.4f}`",
+            "",
+            "| Layer | Linear CKA | MSA Sim ($1 - d_{\\mathrm{SR}}$) | $d_{\\mathrm{SR}}$ | Blind-Spot Gap |",
+            "|---|---:|---:|---:|---:|",
+        ]
+        for r in layers:
+            lines.append(
+                f"| `{r['layer_name']}` | {float(r['cka_linear']):.4f} | "
+                f"{float(r['msa_similarity']):.4f} | {float(r['msa_distance']):.4f} | "
+                f"{float(r['divergence_gap']):+.4f} |"
+            )
+        lines.append("")
+        lines.append("_Generated by [ManifoldDiff](https://github.com/sashwat2212/manifolddiff) · [Live 3D Atlas](https://manifolddiff-atlas.sashwat2212.workers.dev)_")
+
+        md = "\n".join(lines) + "\n"
+        (out_dir / "pr_summary.md").write_text(md, encoding="utf-8")
+        with gh_summary.open("a", encoding="utf-8") as fh:
+            fh.write(md)
+
+        sys.exit(diff_rc)
+        PY
+
+    - name: Post PR Comment (Optional)
+      if: always() && inputs.post-pr-comment == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        SUMMARY_MD: ${{ inputs.out-dir }}/pr_summary.md
+      run: |
+        set -euo pipefail
+        if [ -f "${SUMMARY_MD}" ]; then
+          gh pr comment "${PR_NUMBER}" --body-file "${SUMMARY_MD}"
+        fi

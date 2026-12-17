@@ -122,6 +122,21 @@ report = diff_modules(
 print(report.summary_dict())
 ```
 
+### GitHub Action (CI Geometry Regression Gate)
+
+Drop `ManifoldDiff` into any LoRA fine-tuning or quantization workflow to fail PRs when intrinsic geometry collapses (`d_SR`) and post a CKA-vs-MSA summary table:
+
+```yaml
+- uses: sashwat2212/manifolddiff@v0.1.1
+  with:
+    model-a: Qwen/Qwen2.5-3B
+    model-b: Qwen/Qwen2.5-3B
+    quantize-b: nf4
+    fail-on-msa-distance: "0.85"
+    install-hf-extras: "true"
+    post-pr-comment: "true"
+```
+
 ### Local Development & Verification
 
 ```bash
