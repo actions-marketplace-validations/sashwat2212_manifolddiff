@@ -2,6 +2,16 @@
 
 All notable changes to `ManifoldDiff` will be documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-17
+
+### Added
+- **GitHub Marketplace Action (`action.yml`):** Reusable `ManifoldDiff Geometry Gate` composite Action for gating LoRA/quantization PRs on `--fail-on-msa-distance` with Markdown `$GITHUB_STEP_SUMMARY` and optional PR comments.
+- **Hugging Face Space & Dataset Publisher (`scripts/publish_hf.py`):** Stages and publishes the static 3D Atlas and 6 SHA-256 verified NVIDIA L4 Parquet studies.
+- **Launch Assets (`docs/launch/`):** Technical deep-dive article, Product Hunt launch kit, and HF Papers / Awesome-List submission templates.
+
+### Fixed
+- **Linux x86_64 CI:** Adjusted Spearman orthogonal-rotation tolerance in `tests/test_baselines.py` for 1-ULP BLAS rank-tie stability.
+
 ## [0.1.1] - 2026-12-17
 
 ### Fixed

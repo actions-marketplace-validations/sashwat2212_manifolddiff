@@ -1,5 +1,5 @@
 name: "ManifoldDiff Geometry Gate"
-description: "Intrinsic Riemannian & Fisher-Rao geometry git diff gate for neural checkpoints, LoRA adapters & quantized LLMs (NeurIPS 2026 MSA)."
+description: "Intrinsic Riemannian & Fisher-Rao geometry CI gate for PyTorch checkpoints, LoRAs & quants."
 author: "Sashwat Sinha"
 
 branding:
