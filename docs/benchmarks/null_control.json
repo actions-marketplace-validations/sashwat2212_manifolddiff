@@ -1,0 +1,242 @@
+[
+  {
+    "name": "N1 self vs self (exact_dual_jvp both)",
+    "mean_msa_distance": 1.0755285551056204e-15,
+    "max_msa_distance": 1.1379786002407855e-15,
+    "mean_cka": 1.0,
+    "per_layer": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "N2 self vs self (A exact JVP, B central-FD)",
+    "mean_msa_distance": 0.0005604199903953139,
+    "max_msa_distance": 0.0006971569308181769,
+    "mean_cka": 1.0,
+    "per_layer": [
+      0.0004,
+      0.0005,
+      0.0006,
+      0.0007
+    ]
+  },
+  {
+    "name": "N3 self vs self (lm_head rounded via bf16)",
+    "mean_msa_distance": 0.0004484862550835061,
+    "max_msa_distance": 0.0004603473756437937,
+    "mean_cka": 1.0,
+    "per_layer": [
+      0.0004,
+      0.0004,
+      0.0005,
+      0.0005
+    ]
+  },
+  {
+    "name": "D noise sigma=0.0001x weight std",
+    "mean_msa_distance": 3.254542200691567e-05,
+    "max_msa_distance": 4.291775776957968e-05,
+    "mean_cka": 0.9999999998920761,
+    "per_layer": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "name": "D noise sigma=0.001x weight std",
+    "mean_msa_distance": 0.00032539701372162784,
+    "max_msa_distance": 0.000429052432999677,
+    "mean_cka": 0.9999999892033543,
+    "per_layer": [
+      0.0002,
+      0.0003,
+      0.0004,
+      0.0004
+    ]
+  },
+  {
+    "name": "D noise sigma=0.01x weight std",
+    "mean_msa_distance": 0.003248041527314595,
+    "max_msa_distance": 0.004279261704735089,
+    "mean_cka": 0.9999989192127715,
+    "per_layer": [
+      0.002,
+      0.003,
+      0.0037,
+      0.0043
+    ]
+  },
+  {
+    "name": "D noise sigma=0.1x weight std",
+    "mean_msa_distance": 0.03196335364983102,
+    "max_msa_distance": 0.0417767032609123,
+    "mean_cka": 0.999890594556636,
+    "per_layer": [
+      0.0202,
+      0.0293,
+      0.0366,
+      0.0418
+    ]
+  },
+  {
+    "name": "D noise sigma=0.3x weight std",
+    "mean_msa_distance": 0.09377189094404913,
+    "max_msa_distance": 0.12108177677913388,
+    "mean_cka": 0.9989794524677459,
+    "per_layer": [
+      0.06,
+      0.0864,
+      0.1076,
+      0.1211
+    ]
+  },
+  {
+    "name": "D noise sigma=0.001x, B via central-FD",
+    "mean_msa_distance": 0.0006553963727102038,
+    "max_msa_distance": 0.0008203387553893521,
+    "mean_cka": 0.9999999892033543,
+    "per_layer": [
+      0.0005,
+      0.0006,
+      0.0007,
+      0.0008
+    ]
+  },
+  {
+    "name": "D noise sigma=0.1x, B via central-FD",
+    "mean_msa_distance": 0.03198285235788049,
+    "max_msa_distance": 0.041775286599090834,
+    "mean_cka": 0.999890594556636,
+    "per_layer": [
+      0.0202,
+      0.0293,
+      0.0366,
+      0.0418
+    ]
+  },
+  {
+    "name": "P independent init",
+    "mean_msa_distance": 0.2454089898616927,
+    "max_msa_distance": 0.3044390877098696,
+    "mean_cka": 0.9915317584902341,
+    "per_layer": [
+      0.1725,
+      0.2333,
+      0.2714,
+      0.3044
+    ]
+  },
+  {
+    "name": "S null central-FD, N=4",
+    "mean_msa_distance": 0.0005771335241119765,
+    "max_msa_distance": 0.0007299198285762865,
+    "mean_cka": 1.0,
+    "per_layer": [
+      0.0004,
+      0.0005,
+      0.0006,
+      0.0007
+    ]
+  },
+  {
+    "name": "S noise 1e-2, N=4",
+    "mean_msa_distance": 0.0031830381824953513,
+    "max_msa_distance": 0.004364066763052649,
+    "mean_cka": 0.9999996606585777,
+    "per_layer": [
+      0.0019,
+      0.0028,
+      0.0036,
+      0.0044
+    ]
+  },
+  {
+    "name": "S null central-FD, N=16",
+    "mean_msa_distance": 0.0005744693982166708,
+    "max_msa_distance": 0.0007156890346519257,
+    "mean_cka": 1.0,
+    "per_layer": [
+      0.0004,
+      0.0005,
+      0.0006,
+      0.0007
+    ]
+  },
+  {
+    "name": "S noise 1e-2, N=16",
+    "mean_msa_distance": 0.003337657969426198,
+    "max_msa_distance": 0.004425979749255418,
+    "mean_cka": 0.9999990076165337,
+    "per_layer": [
+      0.0021,
+      0.0031,
+      0.0037,
+      0.0044
+    ]
+  },
+  {
+    "name": "S null central-FD, N=64",
+    "mean_msa_distance": 0.0005601162643064923,
+    "max_msa_distance": 0.000693337216902264,
+    "mean_cka": 1.0,
+    "per_layer": [
+      0.0004,
+      0.0005,
+      0.0006,
+      0.0007
+    ]
+  },
+  {
+    "name": "S noise 1e-2, N=64",
+    "mean_msa_distance": 0.0033055155709030386,
+    "max_msa_distance": 0.0043694507187465505,
+    "mean_cka": 0.9999962022382692,
+    "per_layer": [
+      0.0021,
+      0.003,
+      0.0038,
+      0.0044
+    ]
+  },
+  {
+    "name": "K probes=4 self central-FD",
+    "mean_msa_distance": 0.00020815841702634744,
+    "max_msa_distance": 0.00024928289308868284,
+    "mean_cka": 1.0,
+    "per_layer": [
+      0.0002,
+      0.0002,
+      0.0002,
+      0.0002
+    ]
+  },
+  {
+    "name": "K probes=16 self central-FD",
+    "mean_msa_distance": 0.0005604199903953139,
+    "max_msa_distance": 0.0006971569308181769,
+    "mean_cka": 1.0,
+    "per_layer": [
+      0.0004,
+      0.0005,
+      0.0006,
+      0.0007
+    ]
+  },
+  {
+    "name": "K probes=64 self central-FD",
+    "mean_msa_distance": 0.0012783610653116454,
+    "max_msa_distance": 0.0015839331861387043,
+    "mean_cka": 1.0,
+    "per_layer": [
+      0.0009,
+      0.0012,
+      0.0014,
+      0.0016
+    ]
+  }
+]
