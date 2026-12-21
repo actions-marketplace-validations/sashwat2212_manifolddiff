@@ -44,6 +44,7 @@ nav:
   - Benchmarks (NVIDIA L4):
       - Triton CUDA V=32k: benchmarks/triton_l4_32k.md
       - Triton CUDA V=128k: benchmarks/triton_l4_128k.md
+      - Paper Reproduction (CPU): benchmarks/paper_repro_cpu.md
   - Security & Operations:
       - Phase 4 Security Audit: security/phase4-security-report.md
       - v0.1.2 Full Audit & Verification Report: audit/v0.1.2_full_audit_report.md
