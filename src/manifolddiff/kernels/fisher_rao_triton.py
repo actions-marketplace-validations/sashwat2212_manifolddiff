@@ -115,7 +115,8 @@ def fisher_rao_reference(
     """Compute exact vocabulary-chunked Fisher-Rao pullback metric in pure PyTorch.
 
     Streams vocabulary tiles of size ``chunk_size`` with online log-sum-exp softmax and
-    FP32 accumulators so ``(B, V, k)`` is never materialized in memory.
+    Chan's centered ``torch.float64`` covariance accumulation so ``(B, V, k)`` is never
+    materialized in memory and peaked logits never suffer catastrophic cancellation.
 
     Args:
         hidden: Hidden representation tensor of shape ``(B, d)``.
@@ -138,49 +139,85 @@ def fisher_rao_reference(
     )
 
     device = hidden.device
+    matmul_dtype = (
+        torch.float64
+        if torch.float64 in {hidden.dtype, tangents.dtype, lm_head_weight.dtype}
+        else torch.float32
+    )
     with torch.no_grad():
-        h_f32 = hidden.detach().to(device=device, dtype=torch.float32)
-        t_f32 = tangents.detach().to(device=device, dtype=torch.float32)
+        h_mat = hidden.detach().to(device=device, dtype=matmul_dtype)
+        t_mat = tangents.detach().to(device=device, dtype=matmul_dtype)
 
-        running_max = torch.full((batch_size,), float("-inf"), device=device, dtype=torch.float32)
-        running_l = torch.zeros((batch_size,), device=device, dtype=torch.float32)
-        running_mu = torch.zeros((batch_size, k_dim), device=device, dtype=torch.float32)
-        running_second = torch.zeros(
+        running_max = torch.full((batch_size,), float("-inf"), device=device, dtype=torch.float64)
+        running_l = torch.zeros((batch_size,), device=device, dtype=torch.float64)
+        running_mu = torch.zeros((batch_size, k_dim), device=device, dtype=torch.float64)
+        running_cov = torch.zeros(
             (batch_size, k_dim, k_dim),
             device=device,
-            dtype=torch.float32,
+            dtype=torch.float64,
         )
 
         for v_start in range(0, vocab_size, chunk_size):
             v_end = min(v_start + chunk_size, vocab_size)
-            w_tile = lm_head_weight[v_start:v_end].detach().to(device=device, dtype=torch.float32)
+            w_tile = lm_head_weight[v_start:v_end].detach().to(device=device, dtype=matmul_dtype)
 
-            z_tile = torch.matmul(h_f32, w_tile.transpose(0, 1))
+            z_tile = torch.matmul(h_mat, w_tile.transpose(0, 1))
             if lm_head_bias is not None:
                 bias_tile = (
-                    lm_head_bias[v_start:v_end].detach().to(device=device, dtype=torch.float32)
+                    lm_head_bias[v_start:v_end].detach().to(device=device, dtype=matmul_dtype)
                 )
                 z_tile = z_tile + bias_tile.unsqueeze(0)
 
-            dz_tile = torch.matmul(w_tile.unsqueeze(0), t_f32)  # (B, v_len, k)
+            dz_tile = torch.matmul(w_tile.unsqueeze(0), t_mat)  # (B, v_len, k)
 
-            tile_max = z_tile.max(dim=1).values
+            z_f64 = z_tile.to(torch.float64)
+            dz_f64 = dz_tile.to(torch.float64)
+
+            tile_max = z_f64.max(dim=1).values
+            tile_weights = torch.exp(z_f64 - tile_max.unsqueeze(1))
+            tile_l = tile_weights.sum(dim=1)
+            tile_l_safe = tile_l.clamp_min(_MIN_DENOM)
+
+            tile_mu = torch.sum(tile_weights.unsqueeze(-1) * dz_f64, dim=1) / tile_l_safe.unsqueeze(
+                -1
+            )
+            dz_centered = dz_f64 - tile_mu.unsqueeze(1)
+            weighted_centered = tile_weights.unsqueeze(-1) * dz_centered
+            tile_cov = torch.matmul(weighted_centered.transpose(-1, -2), dz_centered)
+
             new_max = torch.maximum(running_max, tile_max)
-            alpha = torch.where(
+            alpha_run = torch.where(
                 torch.isinf(running_max),
                 torch.zeros_like(running_max),
                 torch.exp(running_max - new_max),
             )
-            weights = torch.exp(z_tile - new_max.unsqueeze(1))
+            alpha_tile = torch.exp(tile_max - new_max)
 
-            running_l = running_l * alpha + weights.sum(dim=1)
-            weighted_dz = weights.unsqueeze(-1) * dz_tile
-            running_mu = running_mu * alpha.unsqueeze(-1) + weighted_dz.sum(dim=1)
-            tile_second = torch.matmul(weighted_dz.transpose(-1, -2), dz_tile)
-            running_second = running_second * alpha.unsqueeze(-1).unsqueeze(-1) + tile_second
+            l1 = running_l * alpha_run
+            l2 = tile_l * alpha_tile
+            l_new = l1 + l2
+            l_new_safe = l_new.clamp_min(_MIN_DENOM)
+
+            delta = tile_mu - running_mu
+            mu_new = running_mu + (l2 / l_new_safe).unsqueeze(-1) * delta
+            cross_weight = (l1 * l2) / l_new_safe
+            cross_term = cross_weight.unsqueeze(-1).unsqueeze(-1) * torch.matmul(
+                delta.unsqueeze(-1),
+                delta.unsqueeze(-2),
+            )
+            cov_new = (
+                running_cov * alpha_run.unsqueeze(-1).unsqueeze(-1)
+                + tile_cov * alpha_tile.unsqueeze(-1).unsqueeze(-1)
+                + cross_term
+            )
+
             running_max = new_max
+            running_l = l_new
+            running_mu = mu_new
+            running_cov = cov_new
 
-        return _finalize_covariance_fp64(running_l, running_mu, running_second)
+        metric = running_cov / running_l.clamp_min(_MIN_DENOM).unsqueeze(-1).unsqueeze(-1)
+        return 0.5 * (metric + metric.transpose(-1, -2))
 
 
 def _next_power_of_two(value: int) -> int:

@@ -28,7 +28,7 @@ On a real NVIDIA L4 run comparing `Qwen/Qwen2.5-3B` (BF16) against its 4-bit NF4
 
 `ManifoldDiff` turns MSA into a production ML systems toolkit:
 - **Engine A (Continuous Riemannian Pullback):** Exact JVP & Hutchinson pullback metrics $G_\varphi(p) = J_\varphi(p)^\top J_\varphi(p)$ for vision (`DINOv2` vs. `ConvNeXt`), diffusion latents, and continuous-input RNN vs. S4D/SSM dynamics.
-- **Engine B (Statistical Manifold Fisher-Rao Mode for LLMs/LoRAs/INT4):** Exact Fisher-Rao pullbacks over next-token probability simplexes via a **3-tier AD dispatcher** (`exact_dual_jvp` → `functorch_jvp` → `central_fd`, FlashAttention & NF4/INT4 safe) and a **vocabulary-chunked fused `@triton.jit` kernel** (`2.00 MiB` auxiliary buffer vs. `62.50 MiB` naive dense at $V = 128\text{k}$).
+- **Engine B (Statistical Manifold Fisher-Rao Mode for LLMs/LoRAs/INT4):** Exact Fisher-Rao pullbacks over next-token probability simplexes via a **3-tier AD dispatcher** (`exact_dual_jvp` → `local_vjp` → `central_fd`, FlashAttention & NF4/INT4 safe) and a **vocabulary-chunked fused `@triton.jit` kernel** (`2.00 MiB` auxiliary buffer vs. `62.50 MiB` naive dense at $V = 128\text{k}$).
 - **Strict `float64` SPD Geometry & Baselines:** Bounded Spectral-Ratio Pseudodistance $d_{\mathrm{SR}} = 1 - \sqrt{\lambda_m / \lambda_1} \in [0, 1]$, MSA Similarity ($1 - d_{\mathrm{SR}}$), Hilbert projective distance, Linear/RBF CKA, RSA, AIRM, Log-Euclidean, and Bures-Wasserstein with bootstrap CIs.
 - **Safe-by-Default Loading:** Enforces `safetensors`, `weights_only=True`, symlink escape guards, and `trust_remote_code=False` by default.
 - **Zero-Server-Cost 3D "Model Geometry Atlas":** Static-first Three.js + lazy single-threaded DuckDB-WASM observatory (`0` bytes WASM on initial load) with 100% offline **Drop-Your-Own `.parquet`/`.json`** report inspection.
@@ -98,7 +98,7 @@ manifolddiff verify-env
 # Reproduce the NeurIPS 2026 rich-vs-lazy experiment & emit Parquet + JSON report
 manifolddiff diff --demo-study rich-vs-lazy --out ./runs/rich-vs-lazy
 
-# Inspect layerwise MSA vs CKA in the terminal
+# Inspect layerwise MSA vs CKA in the terminal (supports .parquet or .json)
 manifolddiff inspect ./runs/rich-vs-lazy/layers.parquet
 
 # Structured JSON logging for CI pipelines
@@ -127,7 +127,7 @@ print(report.summary_dict())
 Drop `ManifoldDiff` into any LoRA fine-tuning or quantization workflow to fail PRs when intrinsic geometry collapses (`d_SR`) and post a CKA-vs-MSA summary table:
 
 ```yaml
-- uses: sashwat2212/manifolddiff@v0.1.1
+- uses: sashwat2212/manifolddiff@v0.1.2
   with:
     model-a: Qwen/Qwen2.5-3B
     model-b: Qwen/Qwen2.5-3B
@@ -143,7 +143,7 @@ Drop `ManifoldDiff` into any LoRA fine-tuning or quantization workflow to fail P
 uv sync --all-groups
 uv run ruff check .
 uv run pyright
-uv run ty check src tests scripts
+uv run ty check src/
 uv run pytest -q
 ```
 

@@ -90,11 +90,14 @@ def _validate_x_and_basis(x: torch.Tensor, basis: torch.Tensor) -> tuple[bool, b
         return False, False
     if basis_rows == int(x.shape[-1]):
         return True, True
+    sample_numel = math.prod(int(dim) for dim in x.shape[1:])
+    if basis_rows == sample_numel:
+        return True, False
     if basis_rows == x.numel():
         return False, False
     msg = (
-        f"basis rows ({basis_rows}) must match x.shape[-1] ({int(x.shape[-1])}) "
-        f"or x.numel() ({x.numel()})."
+        f"basis rows ({basis_rows}) must match x.shape[-1] ({int(x.shape[-1])}), "
+        f"per-sample size ({sample_numel}), or x.numel() ({x.numel()})."
     )
     raise ValueError(msg)
 
@@ -103,6 +106,7 @@ def _expand_probe(
     x: torch.Tensor,
     probe_vec: torch.Tensor,
     *,
+    batched: bool,
     broadcast_last_dim: bool,
 ) -> torch.Tensor:
     """Expand a probe column to match ``x.shape``."""
@@ -111,6 +115,9 @@ def _expand_probe(
     if broadcast_last_dim:
         view_shape = (1,) * (x.ndim - 1) + (int(x.shape[-1]),)
         return probe_vec.view(view_shape).expand_as(x)
+    if batched:
+        sample_view = (1, *(int(dim) for dim in x.shape[1:]))
+        return probe_vec.reshape(sample_view).expand_as(x)
     return probe_vec.reshape(x.shape)
 
 
@@ -149,6 +156,7 @@ class ExactDualJVPBackend:
                 tangent_in = _expand_probe(
                     x_primal,
                     basis_local[:, j],
+                    batched=batched,
                     broadcast_last_dim=broadcast_last_dim,
                 )
                 dual_in = _make_dual(x_primal, tangent_in)
@@ -214,6 +222,9 @@ class LocalVJPBackend:
                     d_in = int(x_req.shape[-1])
                     grad_summed = grad_x.reshape(batch_size, -1, d_in).sum(dim=1)
                     row = torch.matmul(grad_summed, basis_local)
+                elif batched:
+                    grad_per_sample = grad_x.reshape(batch_size, -1)
+                    row = torch.matmul(grad_per_sample, basis_local)
                 else:
                     row = torch.matmul(grad_x.reshape(-1), basis_local)
                 rows.append(row.detach())
@@ -259,13 +270,86 @@ class CentralFDBackend:
 
         cols: list[torch.Tensor] = []
         for j in range(probes):
-            direction = _expand_probe(x, basis[:, j], broadcast_last_dim=broadcast_last_dim)
+            direction = _expand_probe(
+                x,
+                basis[:, j],
+                batched=batched,
+                broadcast_last_dim=broadcast_last_dim,
+            )
             delta = direction * step
             y_pos = fn(x + delta)
             y_neg = fn(x - delta)
-            diff = (y_pos - y_neg) * inv_two_h
+            if y_pos.dtype in {torch.float16, torch.bfloat16}:
+                diff = (y_pos.to(torch.float32) - y_neg.to(torch.float32)) * inv_two_h
+            else:
+                diff = (y_pos - y_neg) * inv_two_h
             cols.append(_flatten_output(diff, batched=batched, batch_size=batch_size))
         return torch.stack(cols, dim=-1)
+
+    def _compute_fd_step(  # noqa: PLR0913
+        self,
+        fn: Callable[[torch.Tensor], torch.Tensor],
+        x: torch.Tensor,
+        basis: torch.Tensor,
+        rms: float,
+        *,
+        batched: bool,
+        broadcast_last_dim: bool,
+    ) -> tuple[torch.Tensor, torch.Tensor, float, torch.Tensor]:
+        """Evaluate FD perturbations in float32 where supported, else ULP-safe fallback."""
+        base_step = self._rel_step * max(rms, _MIN_RMS_FLOOR)
+        if x.dtype in {torch.float16, torch.bfloat16}:
+            eps_dtype = float(torch.finfo(x.dtype).eps)
+            ulp_step = 2.0 * eps_dtype * math.sqrt(float(basis.shape[0])) * max(rms, _MIN_RMS_FLOOR)
+            safe_step = max(base_step, ulp_step)
+            x_f32 = x.detach().to(torch.float32)
+            basis_f32 = basis.detach().to(device=x.device, dtype=torch.float32)
+            try:
+                tangents_h = self._eval_step(
+                    fn,
+                    x_f32,
+                    basis_f32,
+                    base_step,
+                    batched=batched,
+                    broadcast_last_dim=broadcast_last_dim,
+                )
+            except RuntimeError:
+                basis_native = basis.detach().to(device=x.device, dtype=x.dtype)
+                tangents_h = self._eval_step(
+                    fn,
+                    x,
+                    basis_native,
+                    safe_step,
+                    batched=batched,
+                    broadcast_last_dim=broadcast_last_dim,
+                )
+                return x, basis_native, safe_step, tangents_h
+
+            # If fn internally downcast float32 inputs to bfloat16/float16 (e.g. Linear4bit),
+            # base_step can underflow ULP to exact zero; retry with ULP-safe step if non-zero.
+            if float(tangents_h.abs().max().item()) == 0.0 and safe_step > base_step:
+                tangents_safe = self._eval_step(
+                    fn,
+                    x_f32,
+                    basis_f32,
+                    safe_step,
+                    batched=batched,
+                    broadcast_last_dim=broadcast_last_dim,
+                )
+                if float(tangents_safe.abs().max().item()) > 0.0:
+                    return x_f32, basis_f32, safe_step, tangents_safe
+            return x_f32, basis_f32, base_step, tangents_h
+
+        basis_local = basis.detach().to(device=x.device, dtype=x.dtype)
+        tangents_h = self._eval_step(
+            fn,
+            x,
+            basis_local,
+            base_step,
+            batched=batched,
+            broadcast_last_dim=broadcast_last_dim,
+        )
+        return x, basis_local, base_step, tangents_h
 
     def compute(
         self,
@@ -279,14 +363,11 @@ class CentralFDBackend:
         with torch.inference_mode():
             x_f64 = x.detach().to(torch.float64)
             rms = math.sqrt(float(torch.mean(x_f64 * x_f64).item()))
-            step = self._rel_step * max(rms, _MIN_RMS_FLOOR)
-            basis_local = basis.detach().to(device=x.device, dtype=x.dtype)
-
-            tangents_h = self._eval_step(
+            x_eval, basis_eval, step, tangents_h = self._compute_fd_step(
                 fn,
                 x,
-                basis_local,
-                step,
+                basis,
+                rms,
                 batched=batched,
                 broadcast_last_dim=broadcast_last_dim,
             )
@@ -301,8 +382,8 @@ class CentralFDBackend:
 
             tangents_half = self._eval_step(
                 fn,
-                x,
-                basis_local,
+                x_eval,
+                basis_eval,
                 step * 0.5,
                 batched=batched,
                 broadcast_last_dim=broadcast_last_dim,

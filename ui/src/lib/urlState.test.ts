@@ -11,12 +11,19 @@ describe('urlState deep-link parser & permalink builder', () => {
     });
   });
 
-  it('supports /atlas/<study>?layer=<idx>&metric=msa deep links', () => {
+  it('supports /atlas/<study>?layer=<idx>&metric=msa deep links (with or without trailing slash)', () => {
     const parsed = parseAtlasUrlState('?layer=2&metric=msa', '/atlas/vision-vit-vs-convnext');
     expect(parsed).toEqual({
       studyId: 'vision-vit-vs-convnext',
       layerIdx: 2,
       view: 'msa',
+    });
+
+    const trailing = parseAtlasUrlState('?layer=1&view=cka', '/atlas/vision-vit-vs-convnext/');
+    expect(trailing).toEqual({
+      studyId: 'vision-vit-vs-convnext',
+      layerIdx: 1,
+      view: 'cka',
     });
   });
 

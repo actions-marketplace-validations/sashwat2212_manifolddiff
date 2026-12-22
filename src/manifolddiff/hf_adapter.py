@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Final, Literal, Self, cast
 import torch
 from torch import nn
 
-from manifolddiff.api import DiffConfig, EngineMode, diff_modules
+from manifolddiff.api import BaselineMode, DiffConfig, EngineMode, diff_modules
 from manifolddiff.io.safe_loader import (
     SafeLoadPolicy,
     UnsafeCheckpointError,
@@ -152,6 +152,37 @@ def _extract_2d_weight(obj: object) -> torch.Tensor | None:
     weight = getattr(obj, "weight", None)
     if isinstance(weight, torch.Tensor) and weight.ndim == 2:  # noqa: PLR2004
         return weight.detach()
+    return None
+
+
+def _extract_1d_bias(obj: object) -> torch.Tensor | None:
+    bias = getattr(obj, "bias", None)
+    if isinstance(bias, torch.Tensor) and bias.ndim == 1:
+        return bias.detach()
+    return None
+
+
+def extract_lm_head_bias(model: nn.Module) -> torch.Tensor | None:
+    """Extract the optional ``(V,)`` unembedding bias vector without mutating model weights."""
+    candidates: list[object] = [model]
+    base_model = getattr(model, "base_model", None)
+    if base_model is not None:
+        candidates.append(base_model)
+        inner = getattr(base_model, "model", None)
+        if inner is not None:
+            candidates.append(inner)
+
+    for candidate in candidates:
+        getter = getattr(candidate, "get_output_embeddings", None)
+        if callable(getter):
+            emb = getter()
+            bias = _extract_1d_bias(emb)
+            if bias is not None:
+                return bias
+        lm_head = getattr(candidate, "lm_head", None)
+        bias = _extract_1d_bias(lm_head)
+        if bias is not None:
+            return bias
     return None
 
 
@@ -331,6 +362,7 @@ def load_hf_model(
             model,
             spec.lora_adapter,
             is_trainable=False,
+            use_safetensors=load_kwargs["use_safetensors"],
             trust_remote_code=load_kwargs["trust_remote_code"],
         )
 
@@ -389,8 +421,29 @@ def _forward_signature_flags(model: nn.Module) -> tuple[bool, bool, bool]:
     )
 
 
+def _resolve_layer_target(named_inner: dict[str, nn.Module], layer_name: str) -> str:
+    """Resolve an explicit or auto-discovered layer path, handling PEFT ``base_model`` wrappers."""
+    if layer_name in named_inner:
+        return layer_name
+    for prefix in ("base_model.model.", "base_model."):
+        prefixed = f"{prefix}{layer_name}"
+        if prefixed in named_inner:
+            return prefixed
+        if layer_name.startswith(prefix):
+            stripped = layer_name.removeprefix(prefix)
+            if stripped in named_inner:
+                return stripped
+    msg = f"Target layer {layer_name!r} not found in model."
+    raise KeyError(msg)
+
+
 class _HFContinuousAdapter(nn.Module):
-    """Non-mutating continuous-input adapter bridging HF models into ``diff_modules``."""
+    """Non-mutating continuous-input adapter bridging HF models into ``diff_modules``.
+
+    For causal LMs, block layers (e.g. ``model.layers.*``) expose raw residual-stream hidden
+    states prior to any final RMSNorm/LayerNorm; pass ``model.norm`` in ``layer_names`` to
+    evaluate post-norm representations directly.
+    """
 
     def __init__(
         self,
@@ -415,12 +468,10 @@ class _HFContinuousAdapter(nn.Module):
         named_inner = dict(cast("Iterable[tuple[str, nn.Module]]", model.named_modules()))
         self._targets: list[tuple[str, nn.Module, _TapModule]] = []
         for canonical_name, target_name in layer_map:
-            if target_name not in named_inner:
-                msg = f"Target layer {target_name!r} not found in model."
-                raise KeyError(msg)
+            resolved_target = _resolve_layer_target(named_inner, target_name)
             tap = _TapModule()
             self._register_tap(canonical_name, tap)
-            self._targets.append((target_name, named_inner[target_name], tap))
+            self._targets.append((resolved_target, named_inner[resolved_target], tap))
 
     def _register_tap(self, canonical_name: str, tap: _TapModule) -> None:
         parts = canonical_name.split(".")
@@ -575,6 +626,13 @@ def _is_causal_lm_model(model: nn.Module, lm_head: torch.Tensor | None) -> bool:
     return getattr(cfg, "vocab_size", None) is not None and getattr(cfg, "image_size", None) is None
 
 
+def _strip_peft_prefix(name: str) -> str:
+    for prefix in ("base_model.model.", "base_model."):
+        if name.startswith(prefix):
+            return name.removeprefix(prefix)
+    return name
+
+
 def _align_layers(
     model_a: nn.Module,
     model_b: nn.Module,
@@ -594,6 +652,13 @@ def _align_layers(
     if layers_a == layers_b:
         pairs = [(name, name) for name in layers_a]
         return layers_a, pairs, pairs
+
+    stripped_a = [_strip_peft_prefix(name) for name in layers_a]
+    stripped_b = [_strip_peft_prefix(name) for name in layers_b]
+    if stripped_a == stripped_b:
+        map_a = list(zip(stripped_a, layers_a, strict=True))
+        map_b = list(zip(stripped_a, layers_b, strict=True))
+        return stripped_a, map_a, map_b
 
     n_aligned = min(len(layers_a), len(layers_b))
     sub_a = _even_subsample(layers_a, n_aligned)
@@ -717,6 +782,7 @@ def diff_hf_models(  # noqa: PLR0913
     seq_len: int = 64,
     seed: int = 42,
     damping_eps: float = 1e-5,
+    baselines: BaselineMode = "all",
     study_id: str | None = None,
     title: str | None = None,
     description: str = "",
@@ -747,6 +813,8 @@ def diff_hf_models(  # noqa: PLR0913
 
     lm_head_a = extract_lm_head_weight(model_a)
     lm_head_b = extract_lm_head_weight(model_b)
+    lm_head_bias_a = extract_lm_head_bias(model_a)
+    lm_head_bias_b = extract_lm_head_bias(model_b)
     resolved_engine = _resolve_engine_mode(engine, lm_head_a, lm_head_b)
 
     is_vision_pair = _forward_signature_flags(model_a)[1] or _forward_signature_flags(model_b)[1]
@@ -799,12 +867,18 @@ def diff_hf_models(  # noqa: PLR0913
         lm_head_a = lm_head_a.to(device=device, dtype=dtype)
         if lm_head_b is not None:
             lm_head_b = lm_head_b.to(device=device, dtype=dtype)
+        if lm_head_bias_a is not None:
+            lm_head_bias_a = lm_head_bias_a.to(device=device, dtype=dtype)
+        if lm_head_bias_b is not None:
+            lm_head_bias_b = lm_head_bias_b.to(device=device, dtype=dtype)
 
     cfg = DiffConfig(
         engine=resolved_engine,
         probes=probes,
         seed=seed,
         damping_eps=damping_eps,
+        baselines=baselines,
+        seq_len=seq_len,
         chunk_size=chunk_size,
         study_id=study_id or _default_study_id(spec_a, spec_b),
         title=title or f"{_format_model_id(spec_a)} vs. {_format_model_id(spec_b)}",
@@ -823,6 +897,8 @@ def diff_hf_models(  # noqa: PLR0913
         config=cfg,
         lm_head_a=lm_head_a if resolved_engine == "statistical" else None,
         lm_head_b=lm_head_b if resolved_engine == "statistical" else None,
+        lm_head_bias_a=lm_head_bias_a if resolved_engine == "statistical" else None,
+        lm_head_bias_b=lm_head_bias_b if resolved_engine == "statistical" else None,
         is_quantized_a=is_quant_a,
         is_quantized_b=is_quant_b,
     )

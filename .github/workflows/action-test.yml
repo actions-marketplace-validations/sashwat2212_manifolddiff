@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - "action.yml"
+      - "src/**"
       - ".github/workflows/action-test.yml"
   pull_request:
     branches: [main]
     paths:
       - "action.yml"
+      - "src/**"
       - ".github/workflows/action-test.yml"
   workflow_dispatch:
 
@@ -30,7 +32,6 @@ jobs:
         uses: ./ # zizmor: ignore[self-repository]
         with:
           demo-study: rich-vs-lazy
-          probes: "6"
           samples: "12"
           seed: "42"
           out-dir: "action-smoke-report"
@@ -48,3 +49,34 @@ jobs:
           test -f "${SUMMARY_JSON}"
           test -f "${HTML_REPORT}"
           echo "Verified Marketplace Action outputs: max_d_sr=${MAX_D_SR}, max_gap=${MAX_GAP}"
+
+      - id: gate-rnn
+        uses: ./ # zizmor: ignore[self-repository]
+        with:
+          demo-study: rnn-vs-ssm
+          samples: "10"
+          seed: "42"
+          out-dir: "action-smoke-rnn"
+
+      - id: gate-fail-check
+        uses: ./ # zizmor: ignore[self-repository]
+        continue-on-error: true
+        with:
+          demo-study: rich-vs-lazy
+          samples: "8"
+          seed: "42"
+          fail-on-msa-distance: "0.01"
+          out-dir: "action-fail-report"
+
+      - name: Verify fail-on-msa-distance gate triggered cleanly
+        env:
+          FAIL_OUTCOME: ${{ steps.gate-fail-check.outcome }}
+          FAIL_SUMMARY: ${{ steps.gate-fail-check.outputs.summary-json }}
+        run: |
+          set -euo pipefail
+          if [ "${FAIL_OUTCOME}" != "failure" ]; then
+            echo "FAIL: Expected gate-fail-check outcome=failure, got ${FAIL_OUTCOME}"
+            exit 1
+          fi
+          test -f "${FAIL_SUMMARY}"
+          echo "Verified fail-on-msa-distance exit code 2 gate."

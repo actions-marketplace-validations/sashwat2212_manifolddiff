@@ -728,17 +728,25 @@ def _build_killswitch_config(*, dry_run: bool) -> E2EKillSwitchConfig | None:
         return None
 
 
-def _sync_directory(
+def _sync_directory(  # noqa: PLR0913
     directory: Path,
     *,
     r2_prefix: str | None,
     hf_repo: str | None,
+    hf_path_in_repo: str | None = None,
+    hf_ignore_patterns: Sequence[str] | None = None,
     dry_run: bool,
 ) -> tuple[list[str], str | None]:
     keys = upload_dir_to_r2(directory, r2_prefix, dry_run=dry_run) if r2_prefix else []
     hf_msg: str | None = None
     if hf_repo:
-        hf_msg = upload_dir_to_hf(directory, hf_repo, dry_run=dry_run)
+        hf_msg = upload_dir_to_hf(
+            directory,
+            hf_repo,
+            path_in_repo=hf_path_in_repo,
+            ignore_patterns=hf_ignore_patterns,
+            dry_run=dry_run,
+        )
     return keys, hf_msg
 
 
@@ -831,6 +839,8 @@ def run_batch(  # noqa: C901, PLR0912, PLR0913, PLR0915
                 study_dir,
                 r2_prefix=f"{clean_r2_prefix}/reports/{study_id}" if clean_r2_prefix else None,
                 hf_repo=hf_repo,
+                hf_path_in_repo=f"reports/{study_id}",
+                hf_ignore_patterns=(COMPLETION_MARKER_NAME, f"{COMPLETION_MARKER_NAME}.tmp.*"),
                 dry_run=dry_run,
             )
             uploaded_r2_keys.extend(keys)
@@ -848,6 +858,7 @@ def run_batch(  # noqa: C901, PLR0912, PLR0913, PLR0915
                 atlas_dir,
                 r2_prefix=f"{clean_r2_prefix}/atlas" if clean_r2_prefix else None,
                 hf_repo=hf_repo,
+                hf_path_in_repo="atlas",
                 dry_run=dry_run,
             )
             uploaded_r2_keys.extend(keys)
@@ -863,6 +874,13 @@ def run_batch(  # noqa: C901, PLR0912, PLR0913, PLR0915
                     reports_root,
                     r2_prefix=f"{clean_r2_prefix}/checkpoint-final" if clean_r2_prefix else None,
                     hf_repo=hf_repo,
+                    hf_path_in_repo="checkpoint-final",
+                    hf_ignore_patterns=(
+                        COMPLETION_MARKER_NAME,
+                        f"{COMPLETION_MARKER_NAME}.tmp.*",
+                        f"*/{COMPLETION_MARKER_NAME}",
+                        f"*/{COMPLETION_MARKER_NAME}.tmp.*",
+                    ),
                     dry_run=dry_run,
                 )
                 uploaded_r2_keys.extend(keys)

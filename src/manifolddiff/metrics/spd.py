@@ -119,11 +119,13 @@ def _safe_spd_eigh(
             True,
         )
 
+    clamped = False
     if float(evals[0].item()) <= 0.0:
         floor = max(_EIGVAL_FLOOR_SCALE * max_eig, _MIN_FALLBACK_SCALE * _EIGVAL_FLOOR_SCALE)
         evals = torch.clamp(evals, min=floor)
+        clamped = True
 
-    return evals, evecs, False
+    return evals, evecs, clamped
 
 
 def _cholesky_generalized_eigvals(
@@ -159,7 +161,9 @@ def _eigh_fallback_generalized_eigvals(
     """Solve generalized eigenproblem via symmetric eigh floor-clamping."""
     evals_b, evecs_b, deg_b = _safe_spd_eigh(b_reg, eps=eps)
     max_b = float(evals_b[-1].item())
-    evals_b_clamped = torch.clamp(evals_b, min=_EIGVAL_FLOOR_SCALE * max_b)
+    floor_b = _EIGVAL_FLOOR_SCALE * max_b
+    clamped_b = bool(torch.any(evals_b < floor_b).item())
+    evals_b_clamped = torch.clamp(evals_b, min=floor_b)
     inv_sqrt_b = (evecs_b * evals_b_clamped.rsqrt().unsqueeze(0)) @ evecs_b.T
 
     whitened = inv_sqrt_b @ a_reg @ inv_sqrt_b
@@ -170,8 +174,10 @@ def _eigh_fallback_generalized_eigvals(
     if not math.isfinite(max_eig) or max_eig <= _TRACE_DEGENERATE_THRESHOLD:
         return torch.ones_like(eigvals), True
 
-    clamped = torch.clamp(eigvals, min=_EIGVAL_FLOOR_SCALE * max_eig)
-    return clamped, deg_b
+    floor_gen = _EIGVAL_FLOOR_SCALE * max_eig
+    clamped_gen = float(eigvals[0].item()) <= 0.0 or bool(torch.any(eigvals < floor_gen).item())
+    clamped = torch.clamp(eigvals, min=floor_gen)
+    return clamped, (deg_b or clamped_b or clamped_gen)
 
 
 def _solve_generalized_regularized(
@@ -245,6 +251,8 @@ def compare_spd_metrics(
     a: torch.Tensor,
     b: torch.Tensor,
     eps: float = 1e-5,
+    *,
+    include_baselines: bool = True,
 ) -> SPDMetricsResult:
     """Compute spectral-ratio (MSA), Hilbert, AIRM, Log-Euclidean, and Bures-W metrics."""
     dim_a = _validate_square_matrix(a, name="a")
@@ -263,15 +271,20 @@ def compare_spd_metrics(
     msa_similarity = math.sqrt(ratio)
     msa_distance = min(max(1.0 - msa_similarity, 0.0), 1.0)
     hilbert_distance = max(0.0, math.log(lam_max / lam_min))
-    airm_distance = _frobenius_norm(torch.log(gen_eigs))
 
     evals_a, evecs_a, deg_ea = _safe_spd_eigh(a_reg, eps=eps)
     evals_b, evecs_b, deg_eb = _safe_spd_eigh(b_reg, eps=eps)
 
-    log_a = (evecs_a * torch.log(evals_a).unsqueeze(0)) @ evecs_a.T
-    log_b = (evecs_b * torch.log(evals_b).unsqueeze(0)) @ evecs_b.T
-    log_euclid_distance = _frobenius_norm(log_a - log_b)
-    bures_w_distance = _bures_wasserstein_from_eigh(evals_a, evecs_a, evals_b, evecs_b)
+    if include_baselines:
+        airm_distance = _frobenius_norm(torch.log(gen_eigs))
+        log_a = (evecs_a * torch.log(evals_a).unsqueeze(0)) @ evecs_a.T
+        log_b = (evecs_b * torch.log(evals_b).unsqueeze(0)) @ evecs_b.T
+        log_euclid_distance = _frobenius_norm(log_a - log_b)
+        bures_w_distance = _bures_wasserstein_from_eigh(evals_a, evecs_a, evals_b, evecs_b)
+    else:
+        airm_distance = 0.0
+        log_euclid_distance = 0.0
+        bures_w_distance = 0.0
 
     cond_a, logdet_a, eff_rank_a = _matrix_spectral_stats(evals_a)
     cond_b, logdet_b, eff_rank_b = _matrix_spectral_stats(evals_b)

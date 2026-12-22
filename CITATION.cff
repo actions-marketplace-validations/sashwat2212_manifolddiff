@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use ManifoldDiff in your research or engineering benchmarks, please cite it alongside arXiv:2603.28764."
 title: "ManifoldDiff: Intrinsic Geometry Git Diff for Neural Checkpoints, LoRAs & Quantized Models"
-version: "0.1.0"
+version: "0.1.2"
 date-released: "2026-12-28"
 license: "Apache-2.0"
 repository-code: "https://github.com/sashwat2212/manifolddiff"

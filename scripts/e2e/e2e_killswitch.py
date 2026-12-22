@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import importlib
 import logging
 import os
@@ -15,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final, Protocol, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -54,6 +55,8 @@ class _HfApiProtocol(Protocol):
         folder_path: str,
         repo_id: str,
         repo_type: str,
+        path_in_repo: str | None = None,
+        ignore_patterns: list[str] | None = None,
     ) -> object: ...
 
 
@@ -373,24 +376,56 @@ def upload_dir_to_r2(local_dir: Path, prefix: str, *, dry_run: bool = False) -> 
     return planned_keys
 
 
-def upload_dir_to_hf(local_dir: Path, repo_id: str, *, dry_run: bool = False) -> str:
+def _filter_ignored_files(
+    files: list[Path],
+    base_dir: Path,
+    ignore_patterns: Sequence[str] | None,
+) -> list[Path]:
+    if not ignore_patterns:
+        return files
+    kept: list[Path] = []
+    for path in files:
+        rel_posix = path.relative_to(base_dir).as_posix()
+        if any(
+            fnmatch.fnmatch(rel_posix, pat) or fnmatch.fnmatch(path.name, pat)
+            for pat in ignore_patterns
+        ):
+            continue
+        kept.append(path)
+    return kept
+
+
+def upload_dir_to_hf(
+    local_dir: Path,
+    repo_id: str,
+    *,
+    path_in_repo: str | None = None,
+    ignore_patterns: Sequence[str] | None = None,
+    dry_run: bool = False,
+) -> str:
     """Upload ``local_dir`` to a Hugging Face dataset repository via ``huggingface_hub``."""
-    files = _iter_sorted_files(local_dir)
+    files = _filter_ignored_files(_iter_sorted_files(local_dir), local_dir, ignore_patterns)
+    clean_path = path_in_repo.strip("/") if path_in_repo else None
+    target_desc = (
+        f"hf://datasets/{repo_id}/{clean_path}" if clean_path else f"hf://datasets/{repo_id}"
+    )
     if dry_run:
-        msg = (
-            f"[dry-run] Would upload {len(files)} file(s) from {local_dir} "
-            f"to hf://datasets/{repo_id}."
-        )
+        msg = f"[dry-run] Would upload {len(files)} file(s) from {local_dir} to {target_desc}."
         logger.info("%s", msg)
         return msg
 
     hf_mod = cast("_HfHubModuleProtocol", importlib.import_module("huggingface_hub"))
     api = hf_mod.HfApi(token=os.environ.get("HF_TOKEN"))
-    commit_info = api.upload_folder(
-        folder_path=str(local_dir),
-        repo_id=repo_id,
-        repo_type="dataset",
-    )
-    msg = f"Uploaded {len(files)} file(s) to hf://datasets/{repo_id} ({commit_info})."
+    upload_kwargs: dict[str, object] = {
+        "folder_path": str(local_dir),
+        "repo_id": repo_id,
+        "repo_type": "dataset",
+    }
+    if clean_path:
+        upload_kwargs["path_in_repo"] = clean_path
+    if ignore_patterns:
+        upload_kwargs["ignore_patterns"] = list(ignore_patterns)
+    commit_info = cast("Callable[..., object]", api.upload_folder)(**upload_kwargs)
+    msg = f"Uploaded {len(files)} file(s) to {target_desc} ({commit_info})."
     logger.info("%s", msg)
     return msg

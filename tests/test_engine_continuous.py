@@ -214,3 +214,27 @@ def test_continuous_pullback_constant_map_returns_zero_metric() -> None:
     assert metric.shape == (2, 2)
     assert metric.dtype == torch.float64
     assert torch.allclose(metric, torch.zeros(2, 2, dtype=torch.float64), atol=1e-12)
+
+
+def test_continuous_4d_image_tangent_basis_and_pca_multidim() -> None:
+    gen = torch.Generator().manual_seed(77)
+    images = torch.randn(10, 3, 8, 8, generator=gen, dtype=torch.float64)
+    probes = 12  # deliberately > W=8 to verify spatial flattening (C*H*W = 192)
+    basis_qr = build_tangent_basis(images, probes=probes, method="qr", seed=77)
+    assert basis_qr.shape == (3 * 8 * 8, probes)
+    assert torch.allclose(basis_qr.T @ basis_qr, torch.eye(probes, dtype=torch.float64), atol=1e-10)
+
+    basis_pca = build_tangent_basis(images[0:1], probes=6, method="pca", dataset=images)
+    assert basis_pca.shape == (3 * 8 * 8, 6)
+    assert torch.allclose(basis_pca.T @ basis_pca, torch.eye(6, dtype=torch.float64), atol=1e-10)
+
+    # 3D sequence PCA also succeeds without crashing
+    seqs = torch.randn(5, 4, 6, generator=gen, dtype=torch.float64)
+    basis_seq_pca = build_tangent_basis(seqs[0:1], probes=4, method="pca", dataset=seqs)
+    assert basis_seq_pca.shape == (6, 4)
+
+    conv = nn.Conv2d(3, 4, kernel_size=3, padding=1).to(torch.float64)
+    g_batched = compute_continuous_pullback(conv, images[:3], basis_qr)
+    assert g_batched.shape == (3, probes, probes)
+    assert torch.allclose(g_batched, g_batched.transpose(-1, -2), atol=1e-10)
+    assert float(g_batched.diagonal(dim1=-2, dim2=-1).min().item()) > 0.0

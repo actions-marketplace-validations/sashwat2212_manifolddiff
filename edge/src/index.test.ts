@@ -281,4 +281,65 @@ describe('ManifoldDiff Edge Submission Worker', () => {
     expect(res.status).toBe(201);
     expect(observedIps).toEqual(['127.0.0.1']);
   });
+
+  it('POST /api/v1/submissions accepts 1-character study_id matching Python/UI schemas', async () => {
+    const app = createApp({
+      rateLimiter: async () => ({ allowed: true, count: 1, limit: 10, retryAfterSeconds: 0 }),
+    });
+    const res = await app.request('/api/v1/submissions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...VALID_PAYLOAD, study_id: 'x' }),
+    });
+    expect(res.status).toBe(201);
+  });
+
+  it('upstashFixedWindowRateLimit fails closed when fetch rejects', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error('network down'));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const result = await upstashFixedWindowRateLimit('192.0.2.10', {
+        UPSTASH_REDIS_REST_URL: 'https://example.upstash.io',
+        UPSTASH_REDIS_REST_TOKEN: 'test-token',
+      });
+      expect(result.allowed).toBe(false);
+      expect(result.retryAfterSeconds).toBeGreaterThanOrEqual(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('POST /api/v1/submissions returns structured 503 when D1 run() rejects', async () => {
+    const failingDb = {
+      prepare() {
+        return {
+          bind() {
+            return {
+              async run() {
+                throw new Error('D1 transient write failure');
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1Database;
+
+    const app = createApp({
+      rateLimiter: async () => ({ allowed: true, count: 1, limit: 10, retryAfterSeconds: 0 }),
+    });
+    const res = await app.request(
+      '/api/v1/submissions',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(VALID_PAYLOAD),
+      },
+      { DB: failingDb } as Env,
+    );
+
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as { ok: boolean; error: string };
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('database_error');
+  });
 });

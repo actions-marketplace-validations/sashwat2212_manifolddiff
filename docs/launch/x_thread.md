@@ -1,4 +1,4 @@
-# X (Twitter) Launch Thread — ManifoldDiff v0.1.0
+# X (Twitter) Launch Thread — ManifoldDiff v0.1.2
 
 **5-tweet technical thread** (each tweet <= 280 chars; attach `atlas_dark.png` to Tweet 1 and Triton benchmark table screenshot to Tweet 3).
 

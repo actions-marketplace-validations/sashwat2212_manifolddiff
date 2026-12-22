@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import http.server
+import importlib
 import json
 import threading
 import time
@@ -524,3 +525,54 @@ def test_run_batch_live_mode_executes_real_hf_studies_and_atlas(
     assert lora_report.provenance.engine == "statistical"
     assert lora_report.max_msa_distance() > 0.0
     assert any(spec.quantize_nf4 for spec in loaded_specs)
+
+
+def test_upload_dir_to_hf_forwards_path_in_repo_and_ignore_patterns(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorded_uploads: list[dict[str, object]] = []
+
+    class _FakeApi:
+        def upload_folder(self, **kwargs: object) -> str:
+            recorded_uploads.append(kwargs)
+            return "commit-123"
+
+    real_import = importlib.import_module
+
+    def _fake_api(**_kw: object) -> _FakeApi:
+        return _FakeApi()
+
+    def _fake_import(name: str, package: str | None = None) -> object:
+        if name == "huggingface_hub":
+            return SimpleNamespace(HfApi=_fake_api)
+        return real_import(name, package)
+
+    monkeypatch.setattr(importlib, "import_module", _fake_import)
+
+    study_dir = tmp_path / "study"
+    study_dir.mkdir()
+    (study_dir / "layers.parquet").write_bytes(b"PAR1")
+    (study_dir / ".completed.json").write_text("{}", encoding="utf-8")
+
+    dry_msg = upload_dir_to_hf(
+        study_dir,
+        "org/dataset",
+        path_in_repo="reports/study-1",
+        ignore_patterns=[".completed.json"],
+        dry_run=True,
+    )
+    assert "1 file(s)" in dry_msg
+    assert "hf://datasets/org/dataset/reports/study-1" in dry_msg
+
+    live_msg = upload_dir_to_hf(
+        study_dir,
+        "org/dataset",
+        path_in_repo="reports/study-1",
+        ignore_patterns=[".completed.json"],
+        dry_run=False,
+    )
+    assert "1 file(s)" in live_msg
+    assert len(recorded_uploads) == 1
+    assert recorded_uploads[0]["path_in_repo"] == "reports/study-1"
+    assert recorded_uploads[0]["ignore_patterns"] == [".completed.json"]

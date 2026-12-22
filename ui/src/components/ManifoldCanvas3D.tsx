@@ -260,7 +260,7 @@ export function ManifoldCanvas3D({
 
       const ckaResidual = Math.max(0, 1 - ckaLin);
       const ckaIntensity = Math.min(1, ckaResidual * (0.85 + 0.15 * eigNorm));
-      const msaIntensity = Math.min(1, msaDist * (0.36 + 0.78 * eigNorm));
+      const msaIntensity = Math.min(1, msaDist * (0.38 + 0.62 * eigNorm));
 
       ckaValues[i] = ckaIntensity;
       msaValues[i] = msaIntensity;
@@ -360,7 +360,7 @@ export function ManifoldCanvas3D({
             ? sampleBilinear(mesh.eigvalsGrid, mesh.nLayers, mesh.nModes, uLayer, vMode)
             : 0.7;
         const hCka = Math.min(1, ckaRes * (0.85 + 0.15 * eigNorm)) * MAX_ELEVATION;
-        const hMsa = Math.min(1, msaDist * (0.36 + 0.78 * eigNorm)) * MAX_ELEVATION;
+        const hMsa = Math.min(1, msaDist * (0.38 + 0.62 * eigNorm)) * MAX_ELEVATION;
         const y = hCka + (hMsa - hCka) * morph + 0.045;
         sPos.setXYZ(j, sliceX, y, z);
       }
@@ -414,6 +414,13 @@ export function ManifoldCanvas3D({
       }
     };
 
+    const onPointerCancel = (ev: PointerEvent) => {
+      isDragging = false;
+      if (renderer.domElement.hasPointerCapture(ev.pointerId)) {
+        renderer.domElement.releasePointerCapture(ev.pointerId);
+      }
+    };
+
     const onWheel = (ev: WheelEvent) => {
       ev.preventDefault();
       orbit.radius = Math.min(Math.max(orbit.radius + ev.deltaY * 0.008, 6.2), 21);
@@ -423,6 +430,7 @@ export function ManifoldCanvas3D({
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointercancel', onPointerCancel);
     renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
 
     const resizeObserver = new ResizeObserver((entries) => {
@@ -487,6 +495,7 @@ export function ManifoldCanvas3D({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
       renderer.domElement.removeEventListener('wheel', onWheel);
       geometry.dispose();
       surfaceMat.dispose();
@@ -497,6 +506,11 @@ export function ManifoldCanvas3D({
       planeMat.dispose();
       darkGrid.dispose();
       lightGrid.dispose();
+      try {
+        renderer.forceContextLoss();
+      } catch {
+        // Ignore if context was already lost
+      }
       renderer.dispose();
       resetCameraFnRef.current = null;
     };

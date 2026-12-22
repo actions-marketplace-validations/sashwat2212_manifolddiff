@@ -1,7 +1,7 @@
 # System Architecture & Solution Design — `ManifoldDiff`
 
 > **Document ID:** `MDIFF-ARCH-003` | **Version:** `1.0` | **Status:** Draft for Approval  
-> **Parent Index:** [00_master_charter_and_scope.md](file:///Users/sashwatsinha/.gemini/antigravity-cli/brain/463b2821-8dc0-446a-bd1b-e494c4c5e4cc/00_master_charter_and_scope.md)
+> **Parent Index:** [00_master_charter_and_scope.md](00_master_charter_and_scope.md)
 
 ---
 
@@ -234,13 +234,17 @@ report.export("./reports/qwen-instruct", formats=("parquet", "json", "html"))
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.r2.dev; worker-src 'self' blob:;
+  Content-Security-Policy: default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.r2.dev https://cdn.jsdelivr.net https://extensions.duckdb.org https://cloudflareinsights.com; worker-src 'self' blob:;
 
 /data/*.parquet
   Content-Type: application/vnd.apache.parquet
   Cache-Control: public, max-age=31536000, immutable
 
-/data/*.bin
+/data/*/*.parquet
+  Content-Type: application/vnd.apache.parquet
+  Cache-Control: public, max-age=31536000, immutable
+
+/data/*/*.bin
   Content-Type: application/octet-stream
   Cache-Control: public, max-age=31536000, immutable
 

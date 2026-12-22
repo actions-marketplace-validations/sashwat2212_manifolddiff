@@ -15,6 +15,7 @@ from manifolddiff import HFModelSpec, diff_hf_models
 from manifolddiff.cli import app
 from manifolddiff.hf_adapter import (
     discover_layers,
+    extract_lm_head_bias,
     extract_lm_head_weight,
     load_hf_model,
 )
@@ -347,6 +348,8 @@ def test_load_hf_model_passes_safe_kwargs_peft_and_nf4(
     assert quant_cfg.kwargs["bnb_4bit_quant_type"] == "nf4"
     peft_call = next(c for c in recorded_calls if c["fn"] == "PeftModel")
     assert peft_call["adapter_id"] == "org/qwen-lora"
+    peft_kwargs = cast("dict[str, object]", peft_call["kwargs"])
+    assert peft_kwargs["use_safetensors"] is True
 
 
 def test_diff_hf_models_statistical_and_nf4_central_fd_routing() -> None:
@@ -561,3 +564,73 @@ def test_cli_diff_hf_models_flags_and_error_handling(
     assert spec_b_seen.quantize_nf4 is True
     assert spec_b_seen.lora_adapter == "org/lora-b"
     assert layers_seen == ["model.layers.0", "model.layers.1"]
+
+
+def test_hf_adapter_extracts_lm_head_bias_and_resolves_peft_layers() -> None:
+    base = _FakeCausalLM(d_model=10, vocab_size=32, num_layers=3, seed=5)
+    base.lm_head = nn.Linear(10, 32, bias=True)
+    with torch.no_grad():
+        base.lm_head.bias.fill_(0.25)
+
+    extracted_bias = extract_lm_head_bias(base)
+    assert extracted_bias is not None
+    assert extracted_bias.shape == (32,)
+    assert torch.allclose(extracted_bias, torch.full((32,), 0.25))
+
+    # Wrap model_b in a PeftModel-like base_model.model hierarchy
+    class _FakePeftWrapper(nn.Module):
+        def __init__(self, inner: _FakeCausalLM) -> None:
+            super().__init__()
+            self.base_model = nn.Module()
+            self.base_model.model = inner
+
+        def get_base_model(self) -> nn.Module:
+            return cast("nn.Module", self.base_model.model)
+
+        def forward(
+            self,
+            inputs_embeds: torch.Tensor | None = None,
+            *,
+            use_cache: bool = False,
+        ) -> SimpleNamespace:
+            inner = cast("_FakeCausalLM", self.base_model.model)
+            return inner(inputs_embeds=inputs_embeds, use_cache=use_cache)
+
+    inner_b = _FakeCausalLM(d_model=10, vocab_size=32, num_layers=3, seed=9)
+    inner_b.lm_head = nn.Linear(10, 32, bias=True)
+    peft_like = _FakePeftWrapper(inner_b)
+
+    def _loader(spec: HFModelSpec) -> nn.Module:
+        return peft_like if spec.lora_adapter else base
+
+    # Explicit --layers without base_model.model. prefix must resolve cleanly
+    rep_explicit = diff_hf_models(
+        HFModelSpec(repo_or_path="Qwen/Base", dtype="float32"),
+        HFModelSpec(repo_or_path="Qwen/Base", lora_adapter="org/lora", dtype="float32"),
+        engine="statistical",
+        layer_names=["model.layers.0", "model.layers.2"],
+        probes=4,
+        samples=3,
+        seq_len=600,  # > 512 verifies seq_len forwarding to AD dispatcher -> central_fd
+        seed=42,
+        model_loader=_loader,
+    )
+    assert [layer.layer_name for layer in rep_explicit.layers] == [
+        "model.layers.0",
+        "model.layers.2",
+    ]
+    assert rep_explicit.provenance.ad_backend == "central_fd"
+
+    # Auto-discovery aligns base_model.model.* cleanly without stage_0 mismatches
+    rep_auto = diff_hf_models(
+        HFModelSpec(repo_or_path="Qwen/Base", dtype="float32"),
+        HFModelSpec(repo_or_path="Qwen/Base", lora_adapter="org/lora", dtype="float32"),
+        engine="statistical",
+        max_layers=2,
+        probes=4,
+        samples=3,
+        seq_len=8,
+        seed=42,
+        model_loader=_loader,
+    )
+    assert [layer.layer_name for layer in rep_auto.layers] == ["model.layers.0", "model.layers.2"]

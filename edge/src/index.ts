@@ -62,7 +62,7 @@ export const submissionSchema = z
     study_id: z
       .string()
       .trim()
-      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$/, 'Invalid study_id slug'),
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/, 'Invalid study_id slug'),
     title: z.string().trim().min(3).max(160),
     model_a_id: z.string().trim().min(1).max(160),
     model_b_id: z.string().trim().min(1).max(160),
@@ -121,20 +121,48 @@ export async function upstashFixedWindowRateLimit(
   const sanitizedIp = clientIp.replace(/[^A-Za-z0-9:._-]/g, '_').slice(0, 64) || 'unknown';
   const key = `manifolddiff:rl:sub:${sanitizedIp}:${windowId}`;
 
-  const response = await fetch(`${restUrl}/pipeline`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${restToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify([
-      ['INCR', key],
-      ['EXPIRE', key, windowSeconds, 'NX'],
-    ]),
-  });
+  try {
+    const response = await fetch(`${restUrl}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${restToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify([
+        ['INCR', key],
+        ['EXPIRE', key, windowSeconds, 'NX'],
+      ]),
+    });
 
-  if (!response.ok) {
-    // Fail-closed with 429-style backpressure if Upstash quota is exhausted.
+    if (!response.ok) {
+      // Fail-closed with 429-style backpressure if Upstash quota is exhausted.
+      return {
+        allowed: false,
+        count: limit + 1,
+        limit,
+        retryAfterSeconds,
+      };
+    }
+
+    const results = (await response.json()) as Array<{ result?: unknown; error?: string }>;
+    const count = Number(results[0]?.result ?? limit + 1);
+    if (!Number.isFinite(count) || count > limit) {
+      return {
+        allowed: false,
+        count: Number.isFinite(count) ? count : limit + 1,
+        limit,
+        retryAfterSeconds,
+      };
+    }
+
+    return {
+      allowed: true,
+      count,
+      limit,
+      retryAfterSeconds: 0,
+    };
+  } catch {
+    // Fail-closed on transient Upstash network/parse errors so rate limiting is never bypassed.
     return {
       allowed: false,
       count: limit + 1,
@@ -142,24 +170,6 @@ export async function upstashFixedWindowRateLimit(
       retryAfterSeconds,
     };
   }
-
-  const results = (await response.json()) as Array<{ result?: unknown; error?: string }>;
-  const count = Number(results[0]?.result ?? limit + 1);
-  if (!Number.isFinite(count) || count > limit) {
-    return {
-      allowed: false,
-      count: Number.isFinite(count) ? count : limit + 1,
-      limit,
-      retryAfterSeconds,
-    };
-  }
-
-  return {
-    allowed: true,
-    count,
-    limit,
-    retryAfterSeconds: 0,
-  };
 }
 
 export function createApp(options?: { rateLimiter?: RateLimiterFn }): Hono<{ Bindings: Env }> {
@@ -187,7 +197,14 @@ export function createApp(options?: { rateLimiter?: RateLimiterFn }): Hono<{ Bin
   app.post('/api/v1/submissions', async (c) => {
     const clientIp = c.req.header('CF-Connecting-IP')?.trim() || '127.0.0.1';
 
-    const rl = await rateLimiter(clientIp, c.env);
+    let rl: RateLimitResult;
+    try {
+      rl = await rateLimiter(clientIp, c.env);
+    } catch {
+      const limit = parsePositiveInt(c.env?.RATE_LIMIT_MAX_REQUESTS, 10);
+      const retryAfterSeconds = parsePositiveInt(c.env?.RATE_LIMIT_WINDOW_SECONDS, 3600);
+      rl = { allowed: false, count: limit + 1, limit, retryAfterSeconds };
+    }
     c.header('X-RateLimit-Limit', String(rl.limit));
     c.header('X-RateLimit-Remaining', String(Math.max(0, rl.limit - rl.count)));
 
@@ -283,27 +300,38 @@ export function createApp(options?: { rateLimiter?: RateLimiterFn }): Hono<{ Bin
     const createdAtUtc = new Date().toISOString();
 
     if (c.env?.DB) {
-      await c.env.DB.prepare(
-        `INSERT INTO submissions (
-          id, study_id, title, model_a_id, model_b_id, report_url, engine,
-          max_msa_distance, max_divergence_gap, submitter_handle, notes, status, created_at_utc
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
-      )
-        .bind(
-          id,
-          data.study_id,
-          data.title,
-          data.model_a_id,
-          data.model_b_id,
-          data.report_url,
-          data.engine,
-          data.max_msa_distance,
-          data.max_divergence_gap,
-          data.submitter_handle ?? null,
-          data.notes ?? null,
-          createdAtUtc,
+      try {
+        await c.env.DB.prepare(
+          `INSERT INTO submissions (
+            id, study_id, title, model_a_id, model_b_id, report_url, engine,
+            max_msa_distance, max_divergence_gap, submitter_handle, notes, status, created_at_utc
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
         )
-        .run();
+          .bind(
+            id,
+            data.study_id,
+            data.title,
+            data.model_a_id,
+            data.model_b_id,
+            data.report_url,
+            data.engine,
+            data.max_msa_distance,
+            data.max_divergence_gap,
+            data.submitter_handle ?? null,
+            data.notes ?? null,
+            createdAtUtc,
+          )
+          .run();
+      } catch {
+        return c.json(
+          {
+            ok: false,
+            error: 'database_error',
+            message: 'Submission storage is temporarily unavailable.',
+          },
+          503,
+        );
+      }
     }
 
     return c.json(

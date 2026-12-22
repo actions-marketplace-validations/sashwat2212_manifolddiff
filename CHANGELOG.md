@@ -2,6 +2,17 @@
 
 All notable changes to `ManifoldDiff` will be documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **CLI & Colab Demo Defaults (`cli.py`, `api.py`, `notebooks/quickstart_colab.ipynb`):** Default `--probes` to study-safe values (`6` for `rich-vs-lazy`, `4` for `rnn-vs-ssm`, `8` for checkpoints) instead of crashing with `probes=8 > d_in`, and fixed `write_report_parquet` import/calls in `quickstart_colab.ipynb`.
+- **CLI Spec Parity (`cli.py`, `io/parquet_io.py`):** Added `--baselines all|cka|none` to `manifolddiff diff` (`FR-017`) and strict JSON report support (`summary.json` with unknown-key rejection and exported JSON) in `manifolddiff inspect` and `export` (`FR-018`).
+- **Continuous 4D Tangent Basis & `pca` (`engines/continuous.py`, `engines/dispatcher.py`):** Flattened spatial/channel dimensions (`C*H*W`) for 4D image inputs and multi-dimensional `pca` datasets, with matching `LocalVJPBackend` support.
+- **FD `bfloat16` Stability & AD Provenance (`engines/dispatcher.py`, `api.py`, `hf_adapter.py`):** Evaluated `CentralFDBackend` perturbations in `float32` (with ULP-safe step fallback for both native `bfloat16` weights and modules that silently downcast `float32` inputs to `bfloat16`/`float16`), forwarded `seq_len`, `audit_fd`, `force_ad`, `lm_head_bias`, and `use_safetensors` (PEFT), preserved `local_vjp` in `overall_ad`, resolved `base_model.model.` PEFT layer names, and surfaced FD convergence warnings via `logging.getLogger("manifolddiff")`.
+- **Fisher-Rao & SPD Stability (`kernels/fisher_rao_triton.py`, `metrics/spd.py`):** Replaced one-pass covariance in `fisher_rao_reference` with Chan's centered `float64` covariance accumulation (eliminating negative-eigenvalue cancellation on peaked logits), and propagated `degenerate_flag=True` whenever `_safe_spd_eigh` or `_eigh_fallback_generalized_eigvals` floor-clamps eigenvalues.
+- **Marketplace Action & E2E Upload (`action.yml`, `.github/workflows/action-test.yml`, `scripts/e2e/`):** Added `manifolddiff[quant]` extra for `quantize-b: nf4`, local checkout support via `ACTION_PATH`, atomic `--html` + stale-artifact cleanup and `DIFF_RC in {0, 2}` guard, and `path_in_repo` + `.completed.json` exclusion in `upload_dir_to_hf`.
+- **Web Atlas UI & Edge Worker (`ui/`, `edge/`):** Externalized `ui/index.html` inline scripts (`theme-init.js`, `cf-analytics.js`) for strict CSP compliance, synced `SubmitManifestModal` state and `405`/HTML static-deployment handling, eliminated duplicate/racy fetches in `App.tsx`, handled `/atlas/<study>/` trailing slashes, reset file inputs in `DropReportZone`, added `pointercancel`/`forceContextLoss` and aligned 2D/3D intensity scaling, wrapped `workerUrl` cleanup in `try/finally` with offline messaging, hardened `assertReadOnlySql` against comment-split external-IO bypasses and missing DuckDB introspection functions while allowing leading SQL comments and string-literal semicolons, and added fail-closed Upstash/D1 error handling and 1-char `study_id` parity in `edge/src/index.ts`.
+
 ## [0.1.2] - 2026-12-17
 
 ### Added
@@ -27,7 +38,7 @@ All notable changes to `ManifoldDiff` will be documented in this file following 
 - **Core Math & SPD Geometry (`src/manifolddiff/metrics/`):** Strict `float64` SPD generalized eigen-solver with Tikhonov damping and Cholesky/`eigh` fallback; Spectral-Ratio Pseudodistance $d_{\mathrm{SR}} \in [0, 1]$, MSA Similarity ($1 - d_{\mathrm{SR}}$), Hilbert projective distance, AIRM, Log-Euclidean, Bures-Wasserstein, Linear/RBF CKA, RSA, and bootstrap confidence intervals (`arXiv:2603.28764`).
 - **Dual Riemannian & Fisher-Rao Engines (`src/manifolddiff/engines/`, `kernels/`):**
   - Engine A (Continuous Pullback) for vision, diffusion, and dynamical systems.
-  - Engine B (Statistical Manifold Fisher-Rao) with a 3-tier AD dispatcher (`exact_dual_jvp` -> `functorch_jvp` -> `central_fd`) supporting FlashAttention, PEFT LoRA adapters, and 4-bit NF4 quantized LLMs.
+  - Engine B (Statistical Manifold Fisher-Rao) with a 3-tier AD dispatcher (`exact_dual_jvp` -> `local_vjp` -> `central_fd`) supporting FlashAttention, PEFT LoRA adapters, and 4-bit NF4 quantized LLMs.
   - Vocabulary-chunked fused `@triton.jit` Fisher-Rao kernel (`1.20x–1.40x` faster than chunked PyTorch on NVIDIA L4; `31.2x` lower auxiliary buffer at $V = 128\text{k}$).
 - **Safe-by-Default I/O, CLI & SDK (`src/manifolddiff/io/`, `api.py`, `cli.py`, `hf_adapter.py`, `logging.py`):**
   - `SafeLoadPolicy` enforcing `safetensors`, `weights_only=True`, symlink-escape checks, and `trust_remote_code=False`.

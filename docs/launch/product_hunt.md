@@ -26,7 +26,7 @@ The paper proves something every ML engineer who has quantized a model or merged
 - **Python SDK & CLI (`pip install manifolddiff`):** Continuous Riemannian pullbacks + Fisher-Rao statistical pullbacks with a 3-tier AD dispatcher that handles FlashAttention, PEFT LoRAs, and 4-bit NF4 weights without crashing.
 - **Fused `@triton.jit` Fisher-Rao Kernel:** Vocabulary-chunked CUDA kernel cutting auxiliary HBM **`31.2×`** at `V = 128k` (`62.50 -> 2.00 MiB`) and running `1.20×–1.40×` faster than chunked PyTorch on NVIDIA L4.
 - **Interactive 3D Model Geometry Atlas (`$0/mo` on Cloudflare Edge):** Explore 6 real NVIDIA L4 studies in 3D, run read-only DuckDB-WASM SQL queries right in the browser, or **drag-and-drop your own local `.parquet` report** 100% offline in browser RAM.
-- **GitHub Action CI Gate:** Drop `uses: sashwat2212/manifolddiff@v0.1.1` into your repo to fail PRs when a quantization or LoRA run exceeds your `d_SR` threshold.
+- **GitHub Action CI Gate:** Drop `uses: sashwat2212/manifolddiff@v0.1.2` into your repo to fail PRs when a quantization or LoRA run exceeds your `d_SR` threshold.
 
 Would love your feedback on the 3D Atlas and which Hugging Face checkpoints you want diffed next!
 

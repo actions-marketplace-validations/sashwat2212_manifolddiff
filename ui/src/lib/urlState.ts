@@ -10,8 +10,8 @@ export function parseAtlasUrlState(search: string, pathname = '/'): UrlAtlasStat
   const params = new URLSearchParams(search);
   const state: UrlAtlasState = {};
 
-  // Support both `/atlas/<study>` path and `?study=<study>` query param
-  const pathMatch = pathname.match(/^\/atlas\/([A-Za-z0-9._-]+)$/);
+  // Support both `/atlas/<study>` (with optional trailing slash) and `?study=<study>` query param
+  const pathMatch = pathname.match(/^\/atlas\/([A-Za-z0-9._-]+)\/?$/);
   const queryStudy = params.get('study');
   const rawStudy = queryStudy ?? pathMatch?.[1];
   if (rawStudy && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(rawStudy)) {

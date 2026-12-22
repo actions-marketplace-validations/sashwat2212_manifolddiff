@@ -16,6 +16,7 @@ from manifolddiff.io.html_report import render_html_report, write_html_report
 from manifolddiff.io.parquet_io import (
     LAYERS_ARROW_SCHEMA,
     SAMPLES_ARROW_SCHEMA,
+    read_report_json,
     read_report_parquet,
     write_report_parquet,
 )
@@ -60,6 +61,7 @@ __all__ = [
     "build_atlas_bundle",
     "hf_load_kwargs",
     "pack_mesh_bin",
+    "read_report_json",
     "read_report_parquet",
     "render_html_report",
     "safe_load_state_dict",

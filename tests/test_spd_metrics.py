@@ -312,6 +312,7 @@ class TestDegeneracyAndFallbacks:
         b = torch.diag(torch.tensor([5.0, 2.0, 0.2, -1e-2], dtype=torch.float64))
 
         res = compare_spd_metrics(a, b, eps=0.0)
+        assert res.degenerate_flag is True
         assert 0.0 <= res.msa_distance <= 1.0
         assert math.isfinite(res.hilbert_distance)
         assert math.isfinite(res.airm_distance)

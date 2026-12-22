@@ -36,9 +36,9 @@ inputs:
     required: false
     default: "none"
   probes:
-    description: "Number of orthonormal tangent probes k (2..128)."
+    description: "Number of orthonormal tangent probes k (2..128; omit for study/checkpoint default)."
     required: false
-    default: "8"
+    default: ""
   samples:
     description: "Number of calibration samples N (>=2)."
     required: false
@@ -56,7 +56,7 @@ inputs:
     required: false
     default: "manifolddiff-report"
   manifolddiff-version:
-    description: "PyPI version specifier for manifolddiff (e.g. '==0.1.1' or '' for latest)."
+    description: "PyPI version specifier for manifolddiff (e.g. '==0.1.2' or '' for action source / latest)."
     required: false
     default: ""
   install-hf-extras:
@@ -108,17 +108,34 @@ runs:
         INPUT_OUT_DIR: ${{ inputs.out-dir }}
         INPUT_VERSION: ${{ inputs.manifolddiff-version }}
         INPUT_INSTALL_HF: ${{ inputs.install-hf-extras }}
+        ACTION_PATH: ${{ github.action_path }}
       run: |
         set -euo pipefail
-        PKG="manifolddiff"
+        EXTRAS=()
         if [ "${INPUT_INSTALL_HF}" = "true" ]; then
-          PKG="manifolddiff[hf]"
+          EXTRAS+=("hf")
         fi
-        if [ -n "${INPUT_VERSION}" ]; then
-          PKG="${PKG}${INPUT_VERSION}"
+        if [ "${INPUT_QUANTIZE_B}" = "nf4" ]; then
+          EXTRAS+=("quant")
+        fi
+        EXTRAS_SUFFIX=""
+        if [ "${#EXTRAS[@]}" -gt 0 ]; then
+          EXTRAS_JOINED=$(IFS=,; echo "${EXTRAS[*]}")
+          EXTRAS_SUFFIX="[${EXTRAS_JOINED}]"
         fi
 
-        ARGS=(diff --engine "${INPUT_ENGINE}" --probes "${INPUT_PROBES}" --samples "${INPUT_SAMPLES}" --seed "${INPUT_SEED}" --out "${INPUT_OUT_DIR}")
+        if [ -n "${INPUT_VERSION}" ]; then
+          PKG="manifolddiff${EXTRAS_SUFFIX}${INPUT_VERSION}"
+        elif [ -n "${ACTION_PATH:-}" ] && [ -f "${ACTION_PATH}/pyproject.toml" ]; then
+          PKG="${ACTION_PATH}${EXTRAS_SUFFIX}"
+        else
+          PKG="manifolddiff${EXTRAS_SUFFIX}"
+        fi
+
+        ARGS=(diff --engine "${INPUT_ENGINE}" --samples "${INPUT_SAMPLES}" --seed "${INPUT_SEED}" --out "${INPUT_OUT_DIR}" --html)
+        if [ -n "${INPUT_PROBES}" ]; then
+          ARGS+=(--probes "${INPUT_PROBES}")
+        fi
         if [ -n "${INPUT_MODEL_A}" ] && [ -n "${INPUT_MODEL_B}" ]; then
           ARGS+=("${INPUT_MODEL_A}" "${INPUT_MODEL_B}")
         else
@@ -137,11 +154,12 @@ runs:
           ARGS+=(--fail-on-msa-distance "${INPUT_FAIL_ON_MSA}")
         fi
 
+        rm -f "${INPUT_OUT_DIR}/pr_summary.md" "${INPUT_OUT_DIR}/summary.json" "${INPUT_OUT_DIR}/layers.parquet" "${INPUT_OUT_DIR}/samples.parquet" "${INPUT_OUT_DIR}/report.html"
         DIFF_RC=0
         uvx --from "${PKG}" manifolddiff "${ARGS[@]}" || DIFF_RC=$?
 
-        if [ -f "${INPUT_OUT_DIR}/layers.parquet" ]; then
-          uvx --from "${PKG}" manifolddiff export "${INPUT_OUT_DIR}/layers.parquet" --format html --out "${INPUT_OUT_DIR}/report.html" || true
+        if [ "${DIFF_RC}" -ne 0 ] && [ "${DIFF_RC}" -ne 2 ]; then
+          exit "${DIFF_RC}"
         fi
 
         python3 - "${INPUT_OUT_DIR}" "${GITHUB_OUTPUT}" "${GITHUB_STEP_SUMMARY}" "${DIFF_RC}" <<'PY'
