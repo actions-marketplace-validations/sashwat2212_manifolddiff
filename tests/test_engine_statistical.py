@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -7,6 +8,7 @@ import torch
 from torch import nn
 from torch.autograd import forward_ad
 
+from manifolddiff.api import DiffConfig, diff_modules
 from manifolddiff.engines.continuous import build_tangent_basis
 from manifolddiff.engines.dispatcher import (
     CentralFDBackend,
@@ -213,3 +215,84 @@ def test_compute_tangents_routes_to_local_vjp_and_handles_constant_fn() -> None:
 
     res_const = compute_tangents(const_map, x, basis, force_backend="local_vjp")
     assert torch.allclose(res_const.tangents, torch.zeros(2, 4, dtype=torch.float64), atol=1e-12)
+
+
+def test_central_fd_bfloat16_high_dim_avoids_ulp_underflow() -> None:
+    gen = torch.Generator().manual_seed(88)
+    d_in, d_out, probes = 2048, 16, 4
+    scale = 1.0 / (d_in**0.5)
+    x_bf16 = (torch.randn(1, d_in, generator=gen, dtype=torch.float32) * scale).to(torch.bfloat16)
+    basis = build_tangent_basis(x_bf16, probes=probes, method="qr", seed=88)
+
+    # Case 1: float32-compatible linear map with bfloat16 input
+    lin_f32 = nn.Linear(d_in, d_out, bias=False)
+    with torch.no_grad():
+        lin_f32.weight.normal_(0.0, 0.25, generator=gen)
+
+    res_f32 = CentralFDBackend().compute(lin_f32, x_bf16, basis)
+    expected_f32 = (lin_f32.weight @ basis.to(torch.float32)).unsqueeze(0)
+    assert torch.allclose(res_f32.tangents.to(torch.float32), expected_f32, atol=1e-2, rtol=1e-2)
+
+    # Case 2: native bfloat16 weights rejecting float32 input -> ULP-safe step fallback
+    lin_bf16 = nn.Linear(d_in, d_out, bias=False).to(torch.bfloat16)
+    res_bf16 = CentralFDBackend().compute(lin_bf16, x_bf16, basis)
+    assert float(res_bf16.tangents.abs().max().item()) > 0.0
+    assert torch.isfinite(res_bf16.tangents).all()
+
+    # Case 3: module that silently casts float32 input down to bfloat16 (e.g. Linear4bit)
+    # without raising RuntimeError must not collapse to zero tangents at high dimension.
+    d_high = 4096
+    lin_cast = nn.Linear(d_high, d_out, bias=False).to(torch.bfloat16)
+    x_ones = torch.ones(1, d_high, dtype=torch.bfloat16)
+    basis_high = build_tangent_basis(x_ones, probes=probes, method="qr", seed=89)
+
+    def _downcasting_fn(inp: torch.Tensor) -> torch.Tensor:
+        return lin_cast(inp.to(torch.bfloat16))
+
+    res_cast = CentralFDBackend().compute(_downcasting_fn, x_ones, basis_high)
+    assert float(res_cast.tangents.abs().max().item()) > 0.0
+    assert torch.isfinite(res_cast.tangents).all()
+
+
+def test_api_continuous_force_ad_local_vjp_and_fd_warning_logging(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    gen = torch.Generator().manual_seed(19)
+    net_a = nn.Sequential(nn.Linear(8, 2))
+    net_b = nn.Sequential(nn.Linear(8, 2))
+    inputs = torch.randn(4, 8, generator=gen)
+
+    cfg_vjp = DiffConfig(
+        engine="continuous",
+        probes=4,
+        force_ad="local_vjp",
+        study_id="force-vjp-test",
+        bootstrap_resamples=20,
+    )
+    rep_vjp = diff_modules(net_a, net_b, inputs, layer_names=["0"], config=cfg_vjp)
+    assert rep_vjp.layers[0].ad_backend == "local_vjp"
+    assert rep_vjp.provenance.ad_backend == "local_vjp"
+
+    class _OscillatoryNet(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.proj = nn.Linear(4, 4)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return torch.sin(5000.0 * self.proj(x))
+
+    osc_a = _OscillatoryNet()
+    osc_b = _OscillatoryNet()
+    osc_x = torch.ones(3, 4)
+    cfg_fd = DiffConfig(
+        engine="continuous",
+        probes=2,
+        force_ad="central_fd",
+        audit_fd=True,
+        study_id="fd-warn-log-test",
+        bootstrap_resamples=20,
+    )
+    with caplog.at_level(logging.WARNING, logger="manifolddiff"):
+        rep_fd = diff_modules(osc_a, osc_b, osc_x, layer_names=[""], config=cfg_fd)
+    assert rep_fd.provenance.ad_backend == "central_fd"
+    assert any("Central-FD convergence audit" in rec.message for rec in caplog.records)

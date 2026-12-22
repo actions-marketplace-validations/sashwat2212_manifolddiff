@@ -61,6 +61,8 @@ export default function App() {
 
   const tier0CacheRef = useRef<Map<string, LoadedStudyData>>(new Map());
   const appliedInitialLayerRef = useRef<boolean>(false);
+  const loadRequestIdRef = useRef<number>(0);
+  const loadedSourceRef = useRef<LoadedStudyData['source'] | null>(null);
   const dualChartRef = useRef<SVGSVGElement | null>(null);
 
   // Sync theme attribute, meta theme-color, and localStorage
@@ -132,8 +134,11 @@ export default function App() {
       const entry = activeManifest.studies.find((s) => s.study_id === studyId);
       if (!entry) return;
 
+      const requestId = ++loadRequestIdRef.current;
+
       const cached = tier0CacheRef.current.get(studyId);
       if (cached) {
+        loadedSourceRef.current = cached.source;
         setLoadedStudy(cached);
         setLoading(false);
         setError(null);
@@ -150,6 +155,7 @@ export default function App() {
           fetch(`/data/${entry.summary_path}`),
           fetch(`/data/${entry.mesh_path}`),
         ]);
+        if (requestId !== loadRequestIdRef.current) return;
         if (!summaryRes.ok) {
           throw new Error(`Failed to fetch ${entry.summary_path} (HTTP ${summaryRes.status}).`);
         }
@@ -161,6 +167,7 @@ export default function App() {
           summaryRes.json() as Promise<unknown>,
           meshRes.arrayBuffer(),
         ]);
+        if (requestId !== loadRequestIdRef.current) return;
 
         const summary = studySummarySchema.parse(summaryJson);
         summary.layers.sort((a, b) => a.layer_idx - b.layer_idx);
@@ -175,6 +182,7 @@ export default function App() {
         };
 
         tier0CacheRef.current.set(studyId, data);
+        loadedSourceRef.current = data.source;
         setLoadedStudy(data);
 
         if (!appliedInitialLayerRef.current && initialUrl.layerIdx !== undefined) {
@@ -194,9 +202,13 @@ export default function App() {
           setSelectedLayerIdx(peakIdx);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        if (requestId === loadRequestIdRef.current) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
       } finally {
-        setLoading(false);
+        if (requestId === loadRequestIdRef.current) {
+          setLoading(false);
+        }
       }
     },
     [initialUrl.layerIdx],
@@ -204,9 +216,9 @@ export default function App() {
 
   useEffect(() => {
     if (!manifest || !activeStudyId) return;
-    if (loadedStudy && loadedStudy.source !== 'atlas') return;
+    if (loadedSourceRef.current && loadedSourceRef.current !== 'atlas') return;
     void loadAtlasStudy(activeStudyId, manifest);
-  }, [manifest, activeStudyId, loadAtlasStudy, loadedStudy]);
+  }, [manifest, activeStudyId, loadAtlasStudy]);
 
   // Deep-link URL query sync (?study=<id>&layer=<idx>&view=msa|cka)
   useEffect(() => {
@@ -231,16 +243,20 @@ export default function App() {
   }, [loadedStudy, activeStudyId, selectedLayerIdx, viewMode]);
 
   const handleSelectAtlasStudy = (studyId: string) => {
-    if (loadedStudy && loadedStudy.source !== 'atlas') {
+    if (loadedSourceRef.current && loadedSourceRef.current !== 'atlas') {
+      loadedSourceRef.current = null;
       setLoadedStudy(null);
     }
-    setActiveStudyId(studyId);
-    if (manifest) {
+    if (studyId === activeStudyId && manifest) {
       void loadAtlasStudy(studyId, manifest);
+      return;
     }
+    setActiveStudyId(studyId);
   };
 
   const handleLocalReportLoaded = (localStudy: LoadedStudyData) => {
+    loadRequestIdRef.current += 1;
+    loadedSourceRef.current = localStudy.source;
     setLoadedStudy(localStudy);
     setSelectedLayerIdx(0);
     setError(null);
@@ -330,7 +346,7 @@ export default function App() {
                     )}
                     {provenanceKind === 'local-proxy' && (
                       <Badge tone="warning">
-                        Local Reference Proxy (Apple M5)
+                        Local Reference ({loadedStudy.summary.provenance.device})
                       </Badge>
                     )}
                     {provenanceKind === 'local-report' && (

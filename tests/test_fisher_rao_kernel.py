@@ -141,3 +141,32 @@ def test_fisher_rao_reference_validates_shapes() -> None:
 
     with pytest.raises(ValueError, match="lm_head_bias"):
         fisher_rao_reference(hidden, tangents, lm_head, lm_head_bias=torch.randn(10))
+
+
+def test_fisher_rao_reference_peaked_logits_no_cancellation() -> None:
+    # One dominant logit (p_0 ~ 1) with large shared tangent offset and tiny spread:
+    # one-pass E[X^2] - E[X]^2 in FP32 suffers catastrophic cancellation -> negative eigenvalues.
+    gen = torch.Generator().manual_seed(505)
+    vocab_size, d_model, k = 512, 8, 6
+    hidden = torch.zeros(2, d_model, dtype=torch.float32)
+    hidden[:, 0] = 20.0
+    lm_head_weight = torch.randn(vocab_size, d_model, generator=gen, dtype=torch.float32) * 0.01
+    lm_head_weight[:, 0] = 0.0
+    lm_head_bias = torch.zeros(vocab_size, dtype=torch.float32)
+    lm_head_bias[0] = 12.0  # forces softmax(z)[0] ~ 0.99999
+
+    tangents = torch.randn(2, d_model, k, generator=gen, dtype=torch.float32) * 0.01
+    tangents[:, 1, :] += 100.0  # huge common offset across vocab
+
+    expected = _dense_analytical_fisher_rao(hidden, tangents, lm_head_weight, lm_head_bias)
+    actual = fisher_rao_reference(
+        hidden,
+        tangents,
+        lm_head_weight,
+        lm_head_bias=lm_head_bias,
+        chunk_size=64,
+    )
+
+    eigvals = _eigvalsh(actual)
+    assert float(eigvals.min().item()) >= -1e-12
+    assert torch.allclose(actual, expected, atol=1e-5, rtol=1e-5)

@@ -1,7 +1,7 @@
 # Implementation Plan, Work Plan, Timelines & Closure Criteria — `ManifoldDiff`
 
 > **Document ID:** `MDIFF-PLAN-004` | **Version:** `1.0` | **Status:** Draft for Approval  
-> **Parent Index:** [00_master_charter_and_scope.md](file:///Users/sashwatsinha/.gemini/antigravity-cli/brain/463b2821-8dc0-446a-bd1b-e494c4c5e4cc/00_master_charter_and_scope.md)  
+> **Parent Index:** [00_master_charter_and_scope.md](00_master_charter_and_scope.md)  
 > **Target Sprint Window:** **14 Calendar Days (Dec 15 – Dec 28, 2026)** → `v0.1.0` Public Launch
 
 ---

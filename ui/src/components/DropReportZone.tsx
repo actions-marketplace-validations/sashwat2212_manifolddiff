@@ -91,7 +91,10 @@ export function DropReportZone({ isOpen, onClose, onReportLoaded }: DropReportZo
           <Button
             variant="ghost"
             size="sm"
-            onClick={onClose}
+            onClick={() => {
+              setError(null);
+              onClose();
+            }}
             aria-label="Close local report inspector"
             className="h-7 w-7 px-0"
           >
@@ -141,7 +144,8 @@ export function DropReportZone({ isOpen, onClose, onReportLoaded }: DropReportZo
               accept=".json,.parquet"
               className="hidden"
               onChange={(e) => {
-                const file = e.target.files?.[0];
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = '';
                 if (file) void processFile(file);
               }}
             />

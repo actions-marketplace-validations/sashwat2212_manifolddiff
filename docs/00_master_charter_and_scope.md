@@ -15,13 +15,13 @@ Every document below is production-ready and designed to move verbatim into `~/p
 
 | # | Document | Purpose | File Link |
 | :--- | :--- | :--- | :--- |
-| **00** | **Executive Charter & Scope** *(this doc)* | Problem statement, approach, full scope, non-goals, milestone summary | [00_master_charter_and_scope.md](file:///Users/sashwatsinha/.gemini/antigravity-cli/brain/463b2821-8dc0-446a-bd1b-e494c4c5e4cc/00_master_charter_and_scope.md) |
-| **01** | **Business Requirements Document (BRD)** | Strategic rationale, portfolio fit (`loraspec` + `DASV`), personas, KPIs, budget, risk register | [01_brd.md](file:///Users/sashwatsinha/.gemini/antigravity-cli/brain/463b2821-8dc0-446a-bd1b-e494c4c5e4cc/01_brd.md) |
-| **02** | **FRD & Non-Functional Requirements** | Complete Functional Requirements (`FR-001`–`FR-038`), NFRs (`NFR-001`–`NFR-024`), security & OSS governance | [02_frd_and_nfr.md](file:///Users/sashwatsinha/.gemini/antigravity-cli/brain/463b2821-8dc0-446a-bd1b-e494c4c5e4cc/02_frd_and_nfr.md) |
-| **03** | **System Architecture & Solution Design** | Math spec (`arXiv:2603.28764`), 3-tier AD dispatcher, chunked Triton Fisher-Rao kernel, Parquet v1.0, 3D Atlas UI, $0 Cloudflare stack, E2E 2-layer kill-switch | [03_architecture_and_solution_design.md](file:///Users/sashwatsinha/.gemini/antigravity-cli/brain/463b2821-8dc0-446a-bd1b-e494c4c5e4cc/03_architecture_and_solution_design.md) |
-| **04** | **Implementation Plan, Work Plan & Closure** | Phases 0–5, 14-day schedule, WBS, Spec-Kit → Beads epic graph, DoR/DoD, Go/No-Go gate, closure criteria | [04_implementation_and_work_plan.md](file:///Users/sashwatsinha/.gemini/antigravity-cli/brain/463b2821-8dc0-446a-bd1b-e494c4c5e4cc/04_implementation_and_work_plan.md) |
-| **05** | **Handoffs & Agentic Cockpit Playbook** | Phase handoff contracts, `.ai/handoff.md` template, Apple M5 16 GB `cmux`/`wt` topology, full skills & plugins matrix | [05_handoffs_and_cockpit_playbook.md](file:///Users/sashwatsinha/.gemini/antigravity-cli/brain/463b2821-8dc0-446a-bd1b-e494c4c5e4cc/05_handoffs_and_cockpit_playbook.md) |
-| **06** | **Marketing, Distribution & GTM Playbook** | Pre-launch teasers, 30s video storyboard, X/LinkedIn/HN/Reddit/HF launch scripts, author outreach, `gtm-kit` workflow, portfolio case study | [06_marketing_and_gtm_playbook.md](file:///Users/sashwatsinha/.gemini/antigravity-cli/brain/463b2821-8dc0-446a-bd1b-e494c4c5e4cc/06_marketing_and_gtm_playbook.md) |
+| **00** | **Executive Charter & Scope** *(this doc)* | Problem statement, approach, full scope, non-goals, milestone summary | [00_master_charter_and_scope.md](00_master_charter_and_scope.md) |
+| **01** | **Business Requirements Document (BRD)** | Strategic rationale, portfolio fit (`loraspec` + `DASV`), personas, KPIs, budget, risk register | [01_brd.md](01_brd.md) |
+| **02** | **FRD & Non-Functional Requirements** | Complete Functional Requirements (`FR-001`–`FR-038`), NFRs (`NFR-001`–`NFR-024`), security & OSS governance | [02_frd_and_nfr.md](02_frd_and_nfr.md) |
+| **03** | **System Architecture & Solution Design** | Math spec (`arXiv:2603.28764`), 3-tier AD dispatcher, chunked Triton Fisher-Rao kernel, Parquet v1.0, 3D Atlas UI, $0 Cloudflare stack, E2E 2-layer kill-switch | [03_architecture_and_solution_design.md](03_architecture_and_solution_design.md) |
+| **04** | **Implementation Plan, Work Plan & Closure** | Phases 0–5, 14-day schedule, WBS, Spec-Kit → Beads epic graph, DoR/DoD, Go/No-Go gate, closure criteria | [04_implementation_and_work_plan.md](04_implementation_and_work_plan.md) |
+| **05** | **Handoffs & Agentic Cockpit Playbook** | Phase handoff contracts, `.ai/handoff.md` template, Apple M5 16 GB `cmux`/`wt` topology, full skills & plugins matrix | [05_handoffs_and_cockpit_playbook.md](05_handoffs_and_cockpit_playbook.md) |
+| **06** | **Marketing, Distribution & GTM Playbook** | Pre-launch teasers, 30s video storyboard, X/LinkedIn/HN/Reddit/HF launch scripts, author outreach, `gtm-kit` workflow, portfolio case study | [06_marketing_and_gtm_playbook.md](06_marketing_and_gtm_playbook.md) |
 
 ---
 

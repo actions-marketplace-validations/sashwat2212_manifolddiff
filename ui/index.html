@@ -29,29 +29,8 @@
     <!-- Opt-in, zero-PII, cookie-less Cloudflare Web Analytics (NFR-021):
          only activates when VITE_CF_BEACON_TOKEN is injected at production build time. -->
     <meta name="cf-beacon-token" content="%VITE_CF_BEACON_TOKEN%" />
-    <script>
-      try {
-        var saved = window.localStorage.getItem('manifolddiff-theme');
-        if (saved === 'light' || saved === 'dark') {
-          document.documentElement.setAttribute('data-theme', saved);
-        }
-      } catch (e) {}
-    </script>
-    <script>
-      (function () {
-        try {
-          var meta = document.querySelector('meta[name="cf-beacon-token"]');
-          var token = meta ? (meta.getAttribute('content') || '').trim() : '';
-          if (token && token.indexOf('VITE_CF_BEACON_TOKEN') === -1) {
-            var s = document.createElement('script');
-            s.defer = true;
-            s.src = 'https://static.cloudflareinsights.com/beacon.min.js';
-            s.setAttribute('data-cf-beacon', JSON.stringify({ token: token, spa: true }));
-            document.head.appendChild(s);
-          }
-        } catch (e) {}
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
+    <script defer src="/cf-analytics.js"></script>
   </head>
   <body>
     <div id="root"></div>

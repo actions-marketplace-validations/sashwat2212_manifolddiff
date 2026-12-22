@@ -52,13 +52,26 @@ def _build_pca_basis(dataset: torch.Tensor | None, d_in: int, probes: int) -> to
     if dataset is None:
         msg = "dataset must be provided when method='pca'."
         raise ValueError(msg)
-    if dataset.ndim != 2 or int(dataset.shape[1]) != d_in:  # noqa: PLR2004
-        msg = f"dataset must have shape (N, {d_in}), got {tuple(dataset.shape)}."
+    if dataset.ndim < 2:  # noqa: PLR2004
+        msg = f"dataset must have at least 2 dimensions, got {tuple(dataset.shape)}."
         raise ValueError(msg)
-    if int(dataset.shape[0]) < probes:
-        msg = f"dataset has {int(dataset.shape[0])} samples, fewer than requested probes={probes}."
+    if dataset.ndim == 2:  # noqa: PLR2004
+        flat_dataset = dataset
+    elif dataset.ndim == 3 and int(dataset.shape[-1]) == d_in:  # noqa: PLR2004
+        flat_dataset = dataset.reshape(-1, d_in)
+    else:
+        flat_dataset = dataset.reshape(int(dataset.shape[0]), -1)
+
+    if int(flat_dataset.shape[1]) != d_in:
+        msg = f"dataset feature dim ({int(flat_dataset.shape[1])}) does not match d_in ({d_in})."
         raise ValueError(msg)
-    data_f64 = dataset.detach().to(device="cpu", dtype=torch.float64)
+    if int(flat_dataset.shape[0]) < probes:
+        msg = (
+            f"dataset has {int(flat_dataset.shape[0])} samples, "
+            f"fewer than requested probes={probes}."
+        )
+        raise ValueError(msg)
+    data_f64 = flat_dataset.detach().to(device="cpu", dtype=torch.float64)
     centered = data_f64 - data_f64.mean(dim=0, keepdim=True)
     _, _, vh = _linalg_svd(centered, full_matrices=False)
     return vh[:probes].T.contiguous()
@@ -78,6 +91,13 @@ def _build_custom_basis(
     return _orthonormalize_qr(custom_basis.detach().to(device="cpu", dtype=torch.float64))
 
 
+def _infer_tangent_dim(x: torch.Tensor) -> int:
+    """Return tangent space dimension: ``C*H*W`` for >=4D spatial inputs, else ``x.shape[-1]``."""
+    if x.ndim >= 4:  # noqa: PLR2004
+        return math.prod(int(dim) for dim in x.shape[1:])
+    return int(x.shape[-1])
+
+
 def build_tangent_basis(  # noqa: PLR0913
     x: torch.Tensor,
     probes: int,
@@ -90,11 +110,12 @@ def build_tangent_basis(  # noqa: PLR0913
     """Construct an orthonormal local tangent basis ``V_p`` of shape ``(d_in, probes)``.
 
     Args:
-        x: Reference point tensor of shape ``(d_in,)`` or ``(..., d_in)``.
+        x: Reference point tensor of shape ``(d_in,)``, ``(B, d_in)``, ``(B, T, d_in)``,
+            or ``(B, C, H, W)``.
         probes: Number of orthonormal tangent directions ``k`` (``1 <= k <= d_in``).
         method: Basis construction strategy: ``"qr"``, ``"pca"``, or ``"custom"``.
         seed: Deterministic seed used when ``method == "qr"``.
-        dataset: Calibration tensor of shape ``(N, d_in)`` required when ``method == "pca"``.
+        dataset: Calibration tensor compatible with ``x`` required when ``method == "pca"``.
         custom_basis: User-supplied basis of shape ``(d_in, probes)`` when ``method == "custom"``.
 
     Returns:
@@ -106,7 +127,7 @@ def build_tangent_basis(  # noqa: PLR0913
         msg = f"x must have at least 1 dimension, got shape {tuple(x.shape)}."
         raise ValueError(msg)
 
-    d_in = int(x.shape[-1])
+    d_in = _infer_tangent_dim(x)
     if probes <= 0 or probes > d_in:
         msg = f"probes must satisfy 1 <= probes <= d_in ({d_in}), got {probes}."
         raise ValueError(msg)
@@ -132,6 +153,7 @@ def _make_probe_tangent(
     x: torch.Tensor,
     probe_vec: torch.Tensor,
     *,
+    batched: bool,
     broadcast_last_dim: bool,
 ) -> torch.Tensor:
     """Broadcast or reshape a single probe vector to match ``x.shape``."""
@@ -140,6 +162,9 @@ def _make_probe_tangent(
     if broadcast_last_dim:
         view_shape = (1,) * (x.ndim - 1) + (int(x.shape[-1]),)
         return probe_vec.view(view_shape).expand_as(x)
+    if batched:
+        sample_view = (1, *(int(dim) for dim in x.shape[1:]))
+        return probe_vec.reshape(sample_view).expand_as(x)
     return probe_vec.reshape(x.shape)
 
 
@@ -165,11 +190,14 @@ def _resolve_pullback_layout(
         return False, False, probes
     if basis_rows == int(x.shape[-1]):
         return True, True, probes
+    sample_numel = math.prod(int(dim) for dim in x.shape[1:])
+    if basis_rows == sample_numel:
+        return True, False, probes
     if basis_rows == x.numel():
         return False, False, probes
     msg = (
-        f"basis rows ({basis_rows}) must match x.shape[-1] ({int(x.shape[-1])}) "
-        f"or x.numel() ({x.numel()})."
+        f"basis rows ({basis_rows}) must match x.shape[-1] ({int(x.shape[-1])}), "
+        f"per-sample size ({sample_numel}), or x.numel() ({x.numel()})."
     )
     raise ValueError(msg)
 
@@ -216,6 +244,7 @@ def compute_continuous_pullback(
                 tangent_in = _make_probe_tangent(
                     x_primal,
                     basis_local[:, j],
+                    batched=batched,
                     broadcast_last_dim=broadcast_last_dim,
                 )
                 dual_in = _make_dual(x_primal, tangent_in)

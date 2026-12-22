@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Send, X } from 'lucide-react';
 import type { StudySummary } from '../types/atlas';
 import { Button } from './ui/Button';
@@ -36,6 +36,18 @@ export function SubmitManifestModal({
   const [degradedMessage, setDegradedMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successId, setSuccessId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setStudyId(currentSummary?.study_id ?? 'my-model-diff');
+    setTitle(currentSummary?.title ?? 'My ManifoldDiff Study');
+    setModelA(currentSummary?.provenance.model_a_id ?? 'Qwen/Qwen2.5-3B');
+    setModelB(currentSummary?.provenance.model_b_id ?? 'Qwen/Qwen2.5-3B-Instruct');
+    setEngine(currentSummary?.provenance.engine ?? 'statistical');
+    setDegradedMessage(null);
+    setErrorMessage(null);
+    setSuccessId(null);
+  }, [isOpen, currentSummary]);
 
   if (!isOpen) return null;
 
@@ -76,7 +88,15 @@ export function SubmitManifestModal({
         return;
       }
 
-      if (resp.status === 404 || resp.status >= 500) {
+      if (resp.status === 404 || resp.status === 405 || resp.status >= 500) {
+        setDegradedMessage(
+          'Optional submission Edge Worker is not enabled on this static deployment. All Atlas features continue working at full speed.',
+        );
+        return;
+      }
+
+      const contentType = resp.headers.get('content-type') ?? '';
+      if (!contentType.toLowerCase().includes('application/json')) {
         setDegradedMessage(
           'Optional submission Edge Worker is not enabled on this static deployment. All Atlas features continue working at full speed.',
         );

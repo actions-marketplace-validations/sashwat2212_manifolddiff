@@ -313,3 +313,47 @@ def read_report_parquet(
         layers=layers,
         samples=samples,
     )
+
+
+_SUMMARY_ALLOWED_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "schema_version",
+        "study_id",
+        "title",
+        "description",
+        "provenance",
+        "metrics_summary",
+        "layers",
+        "samples",
+    }
+)
+
+
+def read_report_json(json_path: Path) -> DiffReport:
+    """Read and strictly validate a ManifoldDiff report from ``summary.json`` or full JSON."""
+    raw_obj: object = json.loads(json_path.read_text(encoding="utf-8"))
+    if not isinstance(raw_obj, dict):
+        msg = f"Expected JSON object in {json_path}, got {type(raw_obj).__name__}."
+        raise TypeError(msg)
+
+    raw_dict = cast("dict[str, object]", raw_obj)
+    if "metrics_summary" in raw_dict or "schema_version" in raw_dict:
+        unknown_keys = sorted(set(raw_dict) - _SUMMARY_ALLOWED_KEYS)
+        if unknown_keys:
+            msg = f"Unexpected summary JSON field(s): {', '.join(unknown_keys)}."
+            raise ValueError(msg)
+        schema_ver = raw_dict.get("schema_version")
+        if schema_ver is not None and schema_ver != SCHEMA_VERSION:
+            msg = f"Unsupported schema_version {schema_ver!r}; expected {SCHEMA_VERSION!r}."
+            raise ValueError(msg)
+        normalized = {
+            "study_id": raw_dict.get("study_id"),
+            "title": raw_dict.get("title"),
+            "description": raw_dict.get("description", ""),
+            "provenance": raw_dict.get("provenance"),
+            "layers": raw_dict.get("layers"),
+            "samples": raw_dict.get("samples", []),
+        }
+        return DiffReport.model_validate(normalized)
+
+    return DiffReport.model_validate(raw_dict)

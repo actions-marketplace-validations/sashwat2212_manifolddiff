@@ -39,7 +39,7 @@ npx wrangler login
 
 ## 2. PyPI Trusted Publisher (OIDC — Zero Long-Lived API Tokens)
 
-This lets GitHub Actions publish `manifolddiff` to PyPI automatically when you push a `v0.1.0` tag—with **no PyPI password or API token stored anywhere**.
+This lets GitHub Actions publish `manifolddiff` to PyPI automatically when you push a `v*` tag (e.g. `v0.1.2`)—with **no PyPI password or API token stored anywhere**.
 
 ### Step 1 — Create the `pypi` Environment in GitHub
 1. Open **`https://github.com/sashwat2212/manifolddiff/settings/environments`**.
@@ -55,10 +55,10 @@ This lets GitHub Actions publish `manifolddiff` to PyPI automatically when you p
    - **Repository name:** `manifolddiff`
    - **Workflow name:** `release.yml`
    - **Environment name:** `pypi`
-4. Click **Add**. Done! Next time we tag `v0.1.0`, GitHub Actions mints a short-lived OIDC token and publishes `manifolddiff==0.1.0` automatically.
+4. Click **Add**. Done! Next time you push a `v*` tag (e.g. `v0.1.2`), GitHub Actions mints a short-lived OIDC token and publishes `manifolddiff` automatically.
 
 ### Step 3 — Make GHCR Container Public (After First Tag Push)
-1. After `release.yml` pushes `ghcr.io/sashwat2212/manifolddiff:v0.1.0`, visit **`https://github.com/sashwat2212?tab=packages`**.
+1. After `release.yml` pushes `ghcr.io/sashwat2212/manifolddiff:v0.1.2`, visit **`https://github.com/sashwat2212?tab=packages`**.
 2. Click **`manifolddiff`** → **Package settings** → **Danger Zone** → **Change visibility** → **Public**.
 
 ---

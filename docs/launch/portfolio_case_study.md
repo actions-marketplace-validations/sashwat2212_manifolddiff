@@ -13,7 +13,7 @@ When ML teams fine-tune LLMs with LoRA, apply 4-bit NF4 quantization, or run pos
 ## 2. Architecture & Engineering Decisions
 - **Dual Riemannian & Fisher-Rao Pullback Engines:**
   - *Engine A (Continuous Pullback):* Exact JVP pullback metrics $G_\varphi(p) = J_\varphi(p)^\top J_\varphi(p)$ for vision (`DINOv2` vs. `ConvNeXt`) and dynamical systems (`RNN` vs. `SSM`).
-  - *Engine B (Statistical Manifold Fisher-Rao):* 3-tier AD dispatcher (`exact_dual_jvp` -> `functorch_jvp` -> `central_fd`) that handles FlashAttention, PEFT LoRA wrappers, and 4-bit NF4 `bitsandbytes` modules cleanly.
+  - *Engine B (Statistical Manifold Fisher-Rao):* 3-tier AD dispatcher (`exact_dual_jvp` -> `local_vjp` -> `central_fd`) that handles FlashAttention, PEFT LoRA wrappers, and 4-bit NF4 `bitsandbytes` modules cleanly.
 - **Fused Vocabulary-Chunked `@triton.jit` Kernel:**
   - Computes Fisher-Rao pullbacks over `chunk_size=4096` vocabulary tiles with IEEE fp32 accumulation, avoiding `(B, V, k)` dense allocation.
   - Verified on NVIDIA L4 (`torch 2.11.0+cu128`, `triton 3.6.0`): **`31.2x` smaller auxiliary buffer** (`62.50 -> 2.00 MiB` at `V = 128k`), **`1.20x–1.40x` faster** than chunked PyTorch (`7.27 ms` at `V = 32k`, `26.77 ms` at `V = 128k`), and **`PASS`** parity (`atol=1e-4, rtol=1e-4`).
@@ -32,6 +32,6 @@ When ML teams fine-tune LLMs with LoRA, apply 4-bit NF4 quantization, or run pos
 | `DINOv2-base` vs. `ConvNeXt-base` | 0.8674 | **0.7638** | **+0.5950** |
 
 ## 4. Production Hardening & Quality Proof
-- **Test & Type Gates:** `151` Python tests, `17` UI tests, `9` Edge tests; `0` `ruff` / `pyright` / `ty` / `tsc` errors.
+- **Test & Type Gates:** `158` Python tests (`148` core + `10` E2E), `17` UI tests, `12` Edge tests; `0` `ruff` / `pyright` / `ty` / `tsc` errors.
 - **Security & Supply Chain:** `0` findings on `ast-grep` (8 rules), `0` true positives across Semgrep `run-all` (`9/9` rulesets including `trailofbits/semgrep-rules`), `5` sharp-edge TPs remediated with 24 regression tests, `0` known CVEs across 43 direct + 337 transitive dependencies.
 - **Release Engineering:** SHA-pinned GitHub Actions (`0` `actionlint` / `zizmor` findings), PyPI OIDC Trusted Publishing, and non-root multi-stage container (`uid=10001`).

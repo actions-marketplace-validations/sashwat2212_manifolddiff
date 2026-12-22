@@ -1,8 +1,8 @@
 # Operational Handoffs & Agentic Cockpit Playbook — `ManifoldDiff`
 
 > **Document ID:** `MDIFF-HANDOFF-005` | **Version:** `1.0` | **Status:** Draft for Approval  
-> **Parent Index:** [00_master_charter_and_scope.md](file:///Users/sashwatsinha/.gemini/antigravity-cli/brain/463b2821-8dc0-446a-bd1b-e494c4c5e4cc/00_master_charter_and_scope.md)  
-> **Cockpit Reference:** [complete-workflow-and-token-guide.md](file:///Users/sashwatsinha/projects/agentic-coding-cockpit/docs/complete-workflow-and-token-guide.md) & [terminal-mastery-guide.md](file:///Users/sashwatsinha/projects/agentic-coding-cockpit/docs/terminal-mastery-guide.md)
+> **Parent Index:** [00_master_charter_and_scope.md](00_master_charter_and_scope.md)  
+> **Cockpit Reference:** `agentic-coding-cockpit/docs/` (`complete-workflow-and-token-guide.md`, `terminal-mastery-guide.md`)
 
 ---
 

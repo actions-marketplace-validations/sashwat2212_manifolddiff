@@ -15,9 +15,103 @@ export interface DuckDbRuntimeInfo {
 
 const READ_ONLY_PREFIX_RE = /^\s*(SELECT|WITH|DESCRIBE|SUMMARIZE|SHOW)\b/i;
 const FORBIDDEN_SQL_RE =
-  /\b(ATTACH|DETACH|COPY|EXPORT|IMPORT|INSTALL|LOAD|CREATE|DROP|ALTER|INSERT|UPDATE|DELETE|TRUNCATE|CALL|PRAGMA|SET|VACUUM|HTTPFS)\b/i;
+  /\b(ATTACH|DETACH|COPY|EXPORT|IMPORT|INSTALL|LOAD|CREATE|DROP|ALTER|INSERT|UPDATE|DELETE|TRUNCATE|CALL|PRAGMA|SET|RESET|USE|BEGIN|COMMIT|ROLLBACK|CHECKPOINT|VACUUM|HTTPFS|EXECUTE|PREPARE|DEALLOCATE)\b/i;
 const FORBIDDEN_EXTERNAL_IO_RE =
-  /(?:https?|s3|gs|hf|ftp|file):\/\/|\b(read_csv|read_csv_auto|read_parquet|read_json|read_json_auto|read_ndjson|read_ndjson_auto|read_text|read_blob|parquet_scan|parquet_metadata|parquet_schema|glob|sniff_csv|iceberg_scan|delta_scan|sqlite_scan|postgres_scan|mysql_scan|duckdb_secrets|current_setting|getenv)\s*\(/i;
+  /(?:https?|s3|gs|hf|ftp|file):\/\/|\b(read_csv|read_csv_auto|read_parquet|read_json|read_json_auto|read_ndjson|read_ndjson_auto|read_text|read_blob|read_xlsx|read_avro|parquet_scan|parquet_metadata|parquet_schema|glob|sniff_csv|iceberg_scan|iceberg_metadata|delta_scan|sqlite_scan|postgres_scan|mysql_scan|xlsx_scan|query_table|duckdb_secrets|duckdb_extensions|duckdb_settings|duckdb_variables|duckdb_databases|duckdb_schemas|duckdb_tables|duckdb_views|duckdb_types|pragma_version|pragma_database_list|pragma_table_info|current_setting|getenv)\s*\(/i;
+
+function stripSqlCommentsAndCheckSemicolons(rawSql: string): {
+  strippedComments: string;
+  hasInternalSemicolon: boolean;
+} {
+  let out = '';
+  let inSingleQuote = false;
+  let inDoubleQuote = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  let seenNonTrailingSemi = false;
+  let hasSemicolon = false;
+
+  for (let i = 0; i < rawSql.length; i += 1) {
+    const ch = rawSql[i]!;
+    const next = rawSql[i + 1] ?? '';
+
+    if (inLineComment) {
+      if (ch === '\n' || ch === '\r') {
+        inLineComment = false;
+        out += ch;
+      }
+      continue;
+    }
+
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        out += ' ';
+        i += 1;
+      }
+      continue;
+    }
+
+    if (inSingleQuote) {
+      out += ch;
+      if (ch === "'" && next === "'") {
+        out += next;
+        i += 1;
+      } else if (ch === "'") {
+        inSingleQuote = false;
+      }
+      continue;
+    }
+
+    if (inDoubleQuote) {
+      out += ch;
+      if (ch === '"' && next === '"') {
+        out += next;
+        i += 1;
+      } else if (ch === '"') {
+        inDoubleQuote = false;
+      }
+      continue;
+    }
+
+    if (ch === '-' && next === '-') {
+      inLineComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i += 1;
+      continue;
+    }
+
+    if (ch === "'") {
+      inSingleQuote = true;
+      if (hasSemicolon) seenNonTrailingSemi = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '"') {
+      inDoubleQuote = true;
+      if (hasSemicolon) seenNonTrailingSemi = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ';') {
+      if (hasSemicolon) seenNonTrailingSemi = true;
+      hasSemicolon = true;
+      out += ch;
+      continue;
+    }
+
+    if (!/\s/.test(ch) && hasSemicolon) {
+      seenNonTrailingSemi = true;
+    }
+    out += ch;
+  }
+
+  return { strippedComments: out, hasInternalSemicolon: seenNonTrailingSemi };
+}
 
 /**
  * Strictly enforce read-only single-statement SQL queries in the browser sandbox.
@@ -27,19 +121,27 @@ export function assertReadOnlySql(sql: string): string {
   if (!trimmed) {
     throw new Error('SQL query cannot be empty.');
   }
-  if (trimmed.includes(';')) {
+
+  const { strippedComments, hasInternalSemicolon } = stripSqlCommentsAndCheckSemicolons(trimmed);
+  if (hasInternalSemicolon) {
     throw new Error('Only a single read-only SQL statement is permitted.');
   }
-  if (!READ_ONLY_PREFIX_RE.test(trimmed)) {
-    throw new Error('Only read-only SELECT / WITH / DESCRIBE / SUMMARIZE queries are permitted.');
+
+  const commentFreeTrimmed = strippedComments.trim().replace(/;+\s*$/, '');
+  if (!commentFreeTrimmed) {
+    throw new Error('SQL query cannot be empty.');
   }
-  if (FORBIDDEN_SQL_RE.test(trimmed)) {
+
+  if (FORBIDDEN_SQL_RE.test(trimmed) || FORBIDDEN_SQL_RE.test(commentFreeTrimmed)) {
     throw new Error('Write, DDL, PRAGMA, COPY, and extension statements are blocked in read-only mode.');
   }
-  if (FORBIDDEN_EXTERNAL_IO_RE.test(trimmed)) {
+  if (FORBIDDEN_EXTERNAL_IO_RE.test(trimmed) || FORBIDDEN_EXTERNAL_IO_RE.test(commentFreeTrimmed)) {
     throw new Error(
       'Remote URLs, external file readers, and filesystem functions are blocked in read-only mode.',
     );
+  }
+  if (!READ_ONLY_PREFIX_RE.test(commentFreeTrimmed)) {
+    throw new Error('Only read-only SELECT / WITH / DESCRIBE / SUMMARIZE queries are permitted.');
   }
   return trimmed;
 }
@@ -90,44 +192,54 @@ class LazyDuckDbClient {
       const bundle = await duckdb.selectBundle(singleThreadBundles);
       this.bundleType = bundle.mainModule.includes('-eh') ? 'eh' : 'mvp';
 
-      const workerResp = await fetch(bundle.mainWorker!);
+      let workerResp: Response;
+      try {
+        workerResp = await fetch(bundle.mainWorker!);
+      } catch {
+        throw new Error(
+          'Unable to download DuckDB-WASM for local .parquet parsing while offline. Drop summary.json for 100% offline zero-WASM inspection, or open the Atlas once while online.',
+        );
+      }
       if (!workerResp.ok) {
         throw new Error(`Failed to fetch DuckDB-WASM worker (HTTP ${workerResp.status}).`);
       }
       const workerUrl = URL.createObjectURL(await workerResp.blob());
-      const worker = new Worker(workerUrl);
-      const logger = new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING);
-      const db = new duckdb.AsyncDuckDB(logger, worker);
+      try {
+        const worker = new Worker(workerUrl);
+        const logger = new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING);
+        const db = new duckdb.AsyncDuckDB(logger, worker);
 
-      await new Promise<void>((resolve, reject) => {
-        const onWorkerError = (ev: ErrorEvent) => {
-          worker.terminate();
-          reject(
-            new Error(
-              `DuckDB-WASM worker failed to load (${ev.message || 'network or CSP error'}).`,
-            ),
-          );
-        };
-        worker.addEventListener('error', onWorkerError, { once: true });
-        db.instantiate(bundle.mainModule, bundle.pthreadWorker)
-          .then(() => {
-            worker.removeEventListener('error', onWorkerError);
-            resolve();
-          })
-          .catch((err: unknown) => {
-            worker.removeEventListener('error', onWorkerError);
-            reject(err);
-          });
-      });
-      URL.revokeObjectURL(workerUrl);
+        await new Promise<void>((resolve, reject) => {
+          const onWorkerError = (ev: ErrorEvent) => {
+            worker.terminate();
+            reject(
+              new Error(
+                `DuckDB-WASM worker failed to load (${ev.message || 'network or CSP error'}).`,
+              ),
+            );
+          };
+          worker.addEventListener('error', onWorkerError, { once: true });
+          db.instantiate(bundle.mainModule, bundle.pthreadWorker)
+            .then(() => {
+              worker.removeEventListener('error', onWorkerError);
+              resolve();
+            })
+            .catch((err: unknown) => {
+              worker.removeEventListener('error', onWorkerError);
+              reject(err);
+            });
+        });
 
-      const conn = await db.connect();
-      this.memoryLimit = detectMobileDevice() ? '256MB' : '512MB';
-      await conn.query(`SET memory_limit = '${this.memoryLimit}';`);
-      await conn.query('SET threads = 1;');
+        const conn = await db.connect();
+        this.memoryLimit = detectMobileDevice() ? '256MB' : '512MB';
+        await conn.query(`SET memory_limit = '${this.memoryLimit}';`);
+        await conn.query('SET threads = 1;');
 
-      this.db = db;
-      this.conn = conn;
+        this.db = db;
+        this.conn = conn;
+      } finally {
+        URL.revokeObjectURL(workerUrl);
+      }
     })();
 
     try {

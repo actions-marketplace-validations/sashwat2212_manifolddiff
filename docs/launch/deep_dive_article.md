@@ -75,4 +75,4 @@ Most ML web demos spin up a Python backend that crashes the moment a post hits H
 - **GitHub (Apache-2.0):** https://github.com/sashwat2212/manifolddiff
 - **PyPI:** `pip install manifolddiff`
 - **Google Colab:** [One-Click Quickstart Notebook](https://colab.research.google.com/github/sashwat2212/manifolddiff/blob/main/notebooks/quickstart_colab.ipynb)
-- **GitHub Action:** Drop `uses: sashwat2212/manifolddiff@v0.1.1` into your CI to gate LoRA/quantization PRs on `--fail-on-msa-distance`.
+- **GitHub Action:** Drop `uses: sashwat2212/manifolddiff@v0.1.2` into your CI to gate LoRA/quantization PRs on `--fail-on-msa-distance`.

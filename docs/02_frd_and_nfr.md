@@ -1,7 +1,7 @@
 # Functional Requirements (FRD) & Non-Functional Requirements (NFRs) — `ManifoldDiff`
 
 > **Document ID:** `MDIFF-FRD-002` | **Version:** `1.0` | **Status:** Draft for Approval  
-> **Parent Index:** [00_master_charter_and_scope.md](file:///Users/sashwatsinha/.gemini/antigravity-cli/brain/463b2821-8dc0-446a-bd1b-e494c4c5e4cc/00_master_charter_and_scope.md)
+> **Parent Index:** [00_master_charter_and_scope.md](00_master_charter_and_scope.md)
 
 ---
 

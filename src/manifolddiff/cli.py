@@ -8,7 +8,7 @@ import sys
 from enum import StrEnum
 from importlib import metadata
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import torch
 import typer
@@ -16,7 +16,7 @@ from rich.console import Console
 from rich.table import Table
 
 from manifolddiff import __version__
-from manifolddiff.api import DemoStudyName, run_demo_study
+from manifolddiff.api import BaselineMode, DemoStudyName, run_demo_study
 from manifolddiff.hf_adapter import AdapterEngineMode, HFModelSpec, diff_hf_models
 from manifolddiff.io.atlas_builder import (
     MAX_STATIC_ASSET_BYTES,
@@ -24,9 +24,16 @@ from manifolddiff.io.atlas_builder import (
     build_atlas_bundle,
 )
 from manifolddiff.io.html_report import write_html_report
-from manifolddiff.io.parquet_io import read_report_parquet, write_report_parquet
+from manifolddiff.io.parquet_io import (
+    read_report_json,
+    read_report_parquet,
+    write_report_parquet,
+)
 from manifolddiff.io.safe_loader import SafeLoadPolicy, UnsafeCheckpointError
 from manifolddiff.logging import LogFormat, configure_logging
+
+if TYPE_CHECKING:
+    from manifolddiff.io.schema import DiffReport
 
 app = typer.Typer(
     name="manifolddiff",
@@ -67,6 +74,14 @@ class QuantizeChoice(StrEnum):
 
     NONE = "none"
     NF4 = "nf4"
+
+
+class BaselineChoice(StrEnum):
+    """Supported baseline similarity computation modes."""
+
+    ALL = "all"
+    CKA = "cka"
+    NONE = "none"
 
 
 class LogFormatChoice(StrEnum):
@@ -214,9 +229,17 @@ def diff_command(  # noqa: PLR0913
         ),
     ] = False,
     probes: Annotated[
-        int,
-        typer.Option("--probes", min=2, max=128, help="Number of orthonormal tangent probes k."),
-    ] = 8,
+        int | None,
+        typer.Option(
+            "--probes",
+            min=2,
+            max=128,
+            help=(
+                "Number of orthonormal tangent probes k (defaults to 8 for checkpoints, "
+                "or study default for --demo-study)."
+            ),
+        ),
+    ] = None,
     samples: Annotated[
         int,
         typer.Option("--samples", min=2, help="Number of calibration samples N."),
@@ -229,6 +252,14 @@ def diff_command(  # noqa: PLR0913
         float,
         typer.Option("--damping", min=0.0, help="Scale-preserving Tikhonov damping epsilon."),
     ] = 1e-5,
+    baselines: Annotated[
+        BaselineChoice,
+        typer.Option(
+            "--baselines",
+            case_sensitive=False,
+            help="Baseline similarity metrics to compute: all, cka, or none.",
+        ),
+    ] = BaselineChoice.ALL,
     out: Annotated[
         Path,
         typer.Option("--out", help="Output directory for Parquet, JSON, and optional HTML."),
@@ -254,6 +285,14 @@ def diff_command(  # noqa: PLR0913
         )
         raise typer.Exit(code=1)
 
+    baseline_mode: BaselineMode = (
+        "none"
+        if baselines is BaselineChoice.NONE
+        else "cka"
+        if baselines is BaselineChoice.CKA
+        else "all"
+    )
+
     if model_a is not None and model_b is not None:
         try:
             parsed_layers = _parse_layer_list(layers)
@@ -277,16 +316,30 @@ def diff_command(  # noqa: PLR0913
                 if engine is EngineChoice.STATISTICAL
                 else "auto"
             )
-            report = diff_hf_models(
-                spec_a,
-                spec_b,
-                engine=engine_mode,
-                layer_names=parsed_layers,
-                probes=probes,
-                samples=samples,
-                seed=seed,
-                damping_eps=damping,
-            )
+            resolved_probes = 8 if probes is None else probes
+            if baseline_mode == "all":
+                report = diff_hf_models(
+                    spec_a,
+                    spec_b,
+                    engine=engine_mode,
+                    layer_names=parsed_layers,
+                    probes=resolved_probes,
+                    samples=samples,
+                    seed=seed,
+                    damping_eps=damping,
+                )
+            else:
+                report = diff_hf_models(
+                    spec_a,
+                    spec_b,
+                    engine=engine_mode,
+                    layer_names=parsed_layers,
+                    probes=resolved_probes,
+                    samples=samples,
+                    seed=seed,
+                    damping_eps=damping,
+                    baselines=baseline_mode,
+                )
         except (ImportError, UnsafeCheckpointError, ValueError, KeyError) as exc:
             _err_console.print(f"ManifoldDiff failed: {exc}")
             raise typer.Exit(code=1) from exc
@@ -298,13 +351,18 @@ def diff_command(  # noqa: PLR0913
             raise typer.Exit(code=1)
 
         study_name: DemoStudyName = "rich-vs-lazy" if demo_study == "rich-vs-lazy" else "rnn-vs-ssm"
-        report = run_demo_study(
-            study_name,
-            probes=probes,
-            samples=samples,
-            seed=seed,
-            damping_eps=damping,
-        )
+        try:
+            report = run_demo_study(
+                study_name,
+                probes=probes,
+                samples=samples,
+                seed=seed,
+                damping_eps=damping,
+                baselines=baseline_mode,
+            )
+        except ValueError as exc:
+            _err_console.print(f"ManifoldDiff failed: {exc}")
+            raise typer.Exit(code=1) from exc
 
     layers_path, _, summary_path = write_report_parquet(report, out)
     if html:
@@ -325,15 +383,21 @@ def diff_command(  # noqa: PLR0913
             raise typer.Exit(code=2)
 
 
+def _load_report_file(report_path: Path) -> DiffReport:
+    if report_path.suffix.lower() == ".json":
+        return read_report_json(report_path)
+    return read_report_parquet(report_path)
+
+
 @app.command("inspect")
 def inspect_report(
-    layers_parquet: Annotated[
+    report_file: Annotated[
         Path,
         typer.Argument(
             exists=True,
             dir_okay=False,
             readable=True,
-            help="Path to a Schema v1.0 layers.parquet report.",
+            help="Path to a Schema v1.0 layers.parquet or summary.json/report.json file.",
         ),
     ],
     *,
@@ -360,7 +424,11 @@ def inspect_report(
     ] = None,
 ) -> None:
     """Inspect layerwise MSA, CKA, Divergence Gap, and Hilbert distance from a report."""
-    report = read_report_parquet(layers_parquet)
+    try:
+        report = _load_report_file(report_file)
+    except (ValueError, TypeError, OSError) as exc:
+        _err_console.print(f"Failed to read report {report_file}: {exc}")
+        raise typer.Exit(code=1) from exc
     selected_layers = (
         report.top_distorted_layers(count=top)
         if top is not None
@@ -410,13 +478,13 @@ def inspect_report(
 
 @app.command("export")
 def export_report(
-    layers_parquet: Annotated[
+    report_file: Annotated[
         Path,
         typer.Argument(
             exists=True,
             dir_okay=False,
             readable=True,
-            help="Path to a Schema v1.0 layers.parquet report.",
+            help="Path to a Schema v1.0 layers.parquet or JSON report.",
         ),
     ],
     export_format: Annotated[
@@ -428,8 +496,12 @@ def export_report(
         typer.Option("--out", help="Destination file path."),
     ],
 ) -> None:
-    """Export a saved Parquet report as standalone JSON or zero-CDN HTML."""
-    report = read_report_parquet(layers_parquet)
+    """Export a saved Parquet or JSON report as standalone JSON or zero-CDN HTML."""
+    try:
+        report = _load_report_file(report_file)
+    except (ValueError, TypeError, OSError) as exc:
+        _err_console.print(f"Failed to read report {report_file}: {exc}")
+        raise typer.Exit(code=1) from exc
     if export_format is ExportFormat.HTML:
         written = write_html_report(report, out)
     else:

@@ -1,7 +1,7 @@
 # Marketing, Distribution & Go-To-Market (GTM) Playbook — `ManifoldDiff`
 
 > **Document ID:** `MDIFF-GTM-006` | **Version:** `1.0` | **Status:** Draft for Approval  
-> **Parent Index:** [00_master_charter_and_scope.md](file:///Users/sashwatsinha/.gemini/antigravity-cli/brain/463b2821-8dc0-446a-bd1b-e494c4c5e4cc/00_master_charter_and_scope.md)  
+> **Parent Index:** [00_master_charter_and_scope.md](00_master_charter_and_scope.md)  
 > **Launch Window:** Pre-Launch Teasers **Dec 20–26** · Main Launch **Dec 28–29, 2026** (while NeurIPS 2026 Best Paper reading lists are still trending on X & LinkedIn)
 
 ---

@@ -267,7 +267,7 @@ export function LayerTelemetry({
                 const isSelected = idx === selectedLayerIdx;
                 return (
                   <g
-                    key={layer.layer_name}
+                    key={`${layer.layer_idx}-${layer.layer_name}`}
                     className="cursor-pointer"
                     onClick={() => onSelectLayer(idx)}
                   >
@@ -347,7 +347,7 @@ export function LayerTelemetry({
                 );
                 return (
                   <button
-                    key={`gap-${layer.layer_name}`}
+                    key={`gap-${layer.layer_idx}-${layer.layer_name}`}
                     type="button"
                     onClick={() => onSelectLayer(idx)}
                     className={`grid w-full cursor-pointer grid-cols-[84px_1fr_52px_52px_58px] items-center gap-2 border-l-2 px-2.5 py-1.5 text-left font-mono text-[11px] tabular-nums transition-colors ${
