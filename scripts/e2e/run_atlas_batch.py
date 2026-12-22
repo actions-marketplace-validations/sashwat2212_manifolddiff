@@ -594,7 +594,7 @@ def _run_live_instruct_study(seed: int, opts: _LiveStudyOptions) -> DiffReport:
 def _run_live_nf4_study(seed: int, opts: _LiveStudyOptions) -> DiffReport:
     return diff_hf_models(
         HFModelSpec(repo_or_path=QWEN_BASE_MODEL_ID, dtype="bfloat16"),
-        HFModelSpec(repo_or_path=QWEN_BASE_MODEL_ID, quantize_nf4=True, dtype="bfloat16"),
+        HFModelSpec(repo_or_path=QWEN_BASE_MODEL_ID, quantize_nf4=True, dtype="float32"),
         engine="statistical",
         max_layers=opts.max_layers,
         probes=opts.probes,
