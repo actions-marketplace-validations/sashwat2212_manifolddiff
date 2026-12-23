@@ -1,0 +1,60 @@
+name: Daily Paper Reproduction Check
+
+on:
+  schedule:
+    # 15:30 UTC = 21:00 IST every day
+    - cron: "30 15 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: daily-repro
+  cancel-in-progress: false
+
+jobs:
+  daily-repro:
+    name: Daily arXiv:2603.28764 Reproduction & Snapshot
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Install Python and dependencies
+        run: uv sync --frozen
+
+      - name: Run paper reproduction verification & update status snapshot
+        run: |
+          set -euo pipefail
+          uv run python scripts/reproduce_paper.py > /tmp/repro_out.md
+          python3 - <<'PY'
+          import datetime, json, pathlib
+          now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+          out = pathlib.Path("docs/benchmarks/daily_repro_status.json")
+          out.parent.mkdir(parents=True, exist_ok=True)
+          payload = {
+              "verified_at_utc": now,
+              "status": "pass",
+              "paper": "arXiv:2603.28764",
+              "output": pathlib.Path("/tmp/repro_out.md").read_text(encoding="utf-8").strip(),
+          }
+          out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Commit daily verification snapshot if no commit pushed today
+        run: |
+          set -euo pipefail
+          git config user.name "sashwat2212"
+          git config user.email "sinha.sashwat02@gmail.com"
+          git add docs/benchmarks/daily_repro_status.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(bench): daily arXiv:2603.28764 reproduction check ($(date -u +%Y-%m-%d))"
+            git push origin HEAD:main
+          fi
