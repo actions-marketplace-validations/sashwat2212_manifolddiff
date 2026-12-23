@@ -24,7 +24,7 @@
 
 Standard similarity checks like **CKA** and **RSA** compare extrinsic Euclidean embeddings. As proven in the **NeurIPS 2026 Best Paper** (*Geometry-Aware Similarity Metrics for Neural Representations on Riemannian and Statistical Manifolds*, Cayco-Gajic & Pellegrino, `arXiv:2603.28764`), two checkpoints can share **>0.99 CKA** while experiencing severe **intrinsic Riemannian geometry distortion** after LoRA fine-tuning, INT4/NF4 quantization, or post-training alignment.
 
-On a real NVIDIA L4 run comparing `Qwen/Qwen2.5-3B` (BF16) against its 4-bit NF4 quantized counterpart (`model.layers.0`), **Linear CKA reports `0.9989`** (nearly identical), while **Fisher-Rao MSA Similarity drops to `0.0136`** ($d_{\mathrm{SR}} = 0.9988$, a **`+0.9853` CKA blind-spot gap**).
+On a real NVIDIA L4 run comparing `Qwen/Qwen2.5-3B` (BF16) against its 4-bit NF4 quantized counterpart (`float32` compute), early layer `model.layers.0` remains well-aligned (**CKA `0.9987`**, **MSA Sim `0.8719`**), while by deep layer `model.layers.30`, **Linear CKA still reports `0.9230`** as **Fisher-Rao MSA Similarity collapses to `0.0840`** ($d_{\mathrm{SR}} = 0.9160$, peaking at $d_{\mathrm{SR}} = 0.9676$ at `model.layers.10` — a **`+0.8390` CKA blind-spot gap**).
 
 `ManifoldDiff` turns MSA into a production ML systems toolkit:
 - **Engine A (Continuous Riemannian Pullback):** Exact JVP & Hutchinson pullback metrics $G_\varphi(p) = J_\varphi(p)^\top J_\varphi(p)$ for vision (`DINOv2` vs. `ConvNeXt`), diffusion latents, and continuous-input RNN vs. S4D/SSM dynamics.
@@ -41,27 +41,27 @@ All 6 studies below were computed on **NVIDIA L4 (24 GB VRAM, CUDA 12.8)**, SHA-
 
 | Study | Checkpoints | Engine / AD Tier | Layers | Mean CKA | Mean $d_{\mathrm{SR}}$ | Max $d_{\mathrm{SR}}$ | Max CKA Blind-Spot Gap |
 |---|---|---|---:|---:|---:|---:|---:|
-| `qwen3b-bf16-vs-nf4` | `Qwen/Qwen2.5-3B` BF16 vs. 4-bit NF4 | `statistical` / `central_fd` | 8 | 0.8640 | 0.9496 | **0.9988** | **+0.9853** |
+| `qwen3b-bf16-vs-nf4` | `Qwen/Qwen2.5-3B` BF16 vs. 4-bit NF4 (`fp32` compute) | `statistical` / `central_fd` | 8 | 0.8671 | 0.8101 | **0.9676** | **+0.8390** |
 | `qwen3b-base-vs-instruct` | `Qwen/Qwen2.5-3B` vs. `Instruct` | `statistical` / `exact_dual_jvp` | 8 | 0.8647 | 0.7106 | **0.8750** | **+0.7897** |
-| `qwen3b-lora-rank-sweep` | `Qwen/Qwen2.5-3B` vs. PEFT LoRA `r=16` | `statistical` / `exact_dual_jvp` | 8 | 0.8510 | 0.7710 | **0.9398** | **+0.7656** |
-| `vision-vit-vs-convnext` | `facebook/dinov2-base` vs. `convnext-base-224` | `continuous` / `exact_dual_jvp` | 4 | 0.8674 | 0.5026 | **0.7638** | **+0.5950** |
-| `paper-repro-rich-vs-lazy` | Rich vs. Lazy Regime MLP (NeurIPS Sec. 4.1) | `continuous` / `exact_dual_jvp` | 2 | 0.7617 | 0.7897 | **0.9814** | **+0.6111** |
-| `paper-repro-rnn-vs-ssm` | Continuous RNN vs. Linear SSM (NeurIPS Sec. 4.2) | `continuous` / `exact_dual_jvp` | 1 | 0.5984 | 0.5598 | **0.5598** | **+0.1582** |
+| `qwen3b-lora-rank-sweep` | `Qwen/Qwen2.5-3B` vs. PEFT LoRA `r=16` | `statistical` / `exact_dual_jvp` | 8 | 0.6739 | 0.7382 | **0.9121** | **+0.6891** |
+| `vision-vit-vs-convnext` | `facebook/dinov2-base` vs. `convnext-base-224` | `continuous` / `exact_dual_jvp` | 4 | 0.8674 | 0.4259 | **0.7645** | **+0.6176** |
+| `paper-repro-rich-vs-lazy` | Rich vs. Lazy Regime MLP (NeurIPS Sec. 4.1) | `continuous` / `exact_dual_jvp` | 2 | 0.7617 | 0.8124 | **0.9814** | **+0.6111** |
+| `paper-repro-rnn-vs-ssm` | Continuous RNN vs. Linear SSM (NeurIPS Sec. 4.2) | `continuous` / `exact_dual_jvp` | 1 | 0.6334 | 0.6532 | **0.6532** | **+0.2866** |
 
 ---
 
 ## Live NVIDIA L4 Triton CUDA Benchmarks
 
-Measured on NVIDIA L4 (`torch 2.11.0+cu128`, `triton 3.6.0`, `chunk_size=4096`, `atol=1e-4, rtol=1e-4`, IEEE fp32 accumulation):
+Measured on NVIDIA L4 (`torch 2.11.0+cu128`, `triton 3.6.0`, `chunk_size=4096`, `atol=1e-4, rtol=1e-4`, IEEE fp32 accumulation vs. Chan `float64` chunked reference):
 
 | Shape | Backend | Mean Latency | Peak VRAM | Aux `(B,V,k)` Buffer | Parity vs. Ref |
 |---|---|---:|---:|---:|---|
-| `B=4, V=32768, d=2048, k=32` | **Triton CUDA Fused** | **7.267 ms** (`1.40×` vs. chunked) | **269.27 MiB** | **2.00 MiB** (`8.0×` lower) | **PASS** (`6.589e-05`) |
-| `B=4, V=32768, d=2048, k=32` | PyTorch Chunked Ref | 10.138 ms | 273.38 MiB | 2.00 MiB | — |
-| `B=4, V=32768, d=2048, k=32` | Naive Dense `(B,V,k)` | 9.985 ms | 330.25 MiB | 16.00 MiB | PASS (`5.323e-05`) |
-| `B=2, V=128000, d=2048, k=64` | **Triton CUDA Fused** | **26.767 ms** (`1.20×` vs. chunked) | **1013.27 MiB** | **2.00 MiB** (`31.2×` lower) | **PASS** (`3.096e-04`) |
-| `B=2, V=128000, d=2048, k=64` | PyTorch Chunked Ref | 32.156 ms | 1017.40 MiB | 2.00 MiB | — |
-| `B=2, V=128000, d=2048, k=64` | Naive Dense `(B,V,k)` | 30.190 ms | 1180.28 MiB | 62.50 MiB | PASS (`2.843e-04`) |
+| `B=4, V=32768, d=2048, k=32` | **Triton CUDA Fused** | **7.245 ms** (`2.38×` vs. chunked) | **269.27 MiB** | **2.00 MiB** (`8.0×` lower) | **PASS** (`6.658e-05`) |
+| `B=4, V=32768, d=2048, k=32` | PyTorch Chunked Ref (Chan FP64) | 17.252 ms | 291.63 MiB | 2.00 MiB | — |
+| `B=4, V=32768, d=2048, k=32` | Naive Dense `(B,V,k)` | 10.168 ms | 330.25 MiB | 16.00 MiB | PASS (`5.670e-05`) |
+| `B=2, V=128000, d=2048, k=64` | **Triton CUDA Fused** | **26.559 ms** (`2.25×` vs. chunked) | **1013.27 MiB** | **2.00 MiB** (`31.2×` lower) | **PASS** (`3.114e-04`) |
+| `B=2, V=128000, d=2048, k=64` | PyTorch Chunked Ref (Chan FP64) | 59.685 ms | 1035.62 MiB | 2.00 MiB | — |
+| `B=2, V=128000, d=2048, k=64` | Naive Dense `(B,V,k)` | 29.590 ms | 1180.28 MiB | 62.50 MiB | PASS (`2.856e-04`) |
 
 Full benchmark JSON & Markdown reports: [`docs/benchmarks/triton_l4_32k.md`](docs/benchmarks/triton_l4_32k.md) and [`docs/benchmarks/triton_l4_128k.md`](docs/benchmarks/triton_l4_128k.md).
 
@@ -127,7 +127,7 @@ print(report.summary_dict())
 Drop `ManifoldDiff` into any LoRA fine-tuning or quantization workflow to fail PRs when intrinsic geometry collapses (`d_SR`) and post a CKA-vs-MSA summary table:
 
 ```yaml
-- uses: sashwat2212/manifolddiff@v0.1.2
+- uses: sashwat2212/manifolddiff@v0.2.0
   with:
     model-a: Qwen/Qwen2.5-3B
     model-b: Qwen/Qwen2.5-3B

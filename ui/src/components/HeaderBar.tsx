@@ -90,7 +90,7 @@ export function HeaderBar({
             Model Geometry Atlas
           </span>
           <Badge tone="neutral" className="hidden sm:inline-flex">
-            v0.1.2
+            v0.2.0
           </Badge>
           <span className="hidden font-mono text-[11px] text-[var(--text-muted)] xl:inline">
             Python/PyTorch/Triton · arXiv:2603.28764

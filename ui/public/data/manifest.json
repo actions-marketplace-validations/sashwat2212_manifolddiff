@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "generated_at_utc": "2026-12-16T13:12:04.936781+00:00",
+  "generated_at_utc": "2026-12-23T15:59:27.071273+00:00",
   "study_count": 6,
   "studies": [
     {
@@ -19,8 +19,8 @@
       "checksums_path": "paper-repro-rich-vs-lazy/SHA256SUMS.txt",
       "provenance": {
         "schema_version": "1.0.0",
-        "manifolddiff_version": "0.1.0",
-        "git_sha": "8aee3fb",
+        "manifolddiff_version": "0.1.2",
+        "git_sha": "d7bfe6d",
         "pytorch_version": "2.11.0+cu128",
         "triton_version": "3.6.0",
         "device": "cpu",
@@ -37,7 +37,7 @@
         "model_b_revision": "local",
         "model_a_sha256": null,
         "model_b_sha256": null,
-        "created_at_utc": "2026-12-16T10:27:23.040276+00:00"
+        "created_at_utc": "2026-12-23T13:31:57.157603+00:00"
       }
     },
     {
@@ -46,9 +46,9 @@
       "description": "Pullback geometry comparison between a nonlinear GRU and a pure-PyTorch diagonal rotational-damped Linear SSM.",
       "layer_count": 1,
       "sample_count": 32,
-      "max_msa_distance": 0.559786957846548,
-      "mean_msa_distance": 0.559786957846548,
-      "max_divergence_gap": 0.1582180615887192,
+      "max_msa_distance": 0.6532166117608876,
+      "mean_msa_distance": 0.6532166117608876,
+      "max_divergence_gap": 0.286590515624764,
       "summary_path": "paper-repro-rnn-vs-ssm/summary.json",
       "mesh_path": "paper-repro-rnn-vs-ssm/mesh.bin",
       "layers_parquet_path": "paper-repro-rnn-vs-ssm/layers.parquet",
@@ -56,8 +56,8 @@
       "checksums_path": "paper-repro-rnn-vs-ssm/SHA256SUMS.txt",
       "provenance": {
         "schema_version": "1.0.0",
-        "manifolddiff_version": "0.1.0",
-        "git_sha": "8aee3fb",
+        "manifolddiff_version": "0.1.2",
+        "git_sha": "d7bfe6d",
         "pytorch_version": "2.11.0+cu128",
         "triton_version": "3.6.0",
         "device": "cpu",
@@ -74,7 +74,7 @@
         "model_b_revision": "local",
         "model_a_sha256": null,
         "model_b_sha256": null,
-        "created_at_utc": "2026-12-16T10:27:50.101421+00:00"
+        "created_at_utc": "2026-12-23T14:34:17.110006+00:00"
       }
     },
     {
@@ -93,8 +93,8 @@
       "checksums_path": "qwen3b-base-vs-instruct/SHA256SUMS.txt",
       "provenance": {
         "schema_version": "1.0.0",
-        "manifolddiff_version": "0.1.0",
-        "git_sha": "97c1a4a",
+        "manifolddiff_version": "0.1.2",
+        "git_sha": "35ceb23",
         "pytorch_version": "2.11.0+cu128",
         "triton_version": "3.6.0",
         "device": "cuda:0",
@@ -111,7 +111,7 @@
         "model_b_revision": "main",
         "model_a_sha256": null,
         "model_b_sha256": null,
-        "created_at_utc": "2026-12-16T13:12:04.600011+00:00"
+        "created_at_utc": "2026-12-23T15:59:26.682054+00:00"
       }
     },
     {
@@ -120,9 +120,9 @@
       "description": "Statistical Fisher-Rao pullback comparing BF16 vs. bitsandbytes NF4 with CentralFDBackend auto-routing.",
       "layer_count": 8,
       "sample_count": 128,
-      "max_msa_distance": 0.9988317939408374,
-      "mean_msa_distance": 0.9495673250333593,
-      "max_divergence_gap": 0.98527005498692,
+      "max_msa_distance": 0.9676264194349222,
+      "mean_msa_distance": 0.8101261671106671,
+      "max_divergence_gap": 0.8389905984961069,
       "summary_path": "qwen3b-bf16-vs-nf4/summary.json",
       "mesh_path": "qwen3b-bf16-vs-nf4/mesh.bin",
       "layers_parquet_path": "qwen3b-bf16-vs-nf4/layers.parquet",
@@ -130,8 +130,8 @@
       "checksums_path": "qwen3b-bf16-vs-nf4/SHA256SUMS.txt",
       "provenance": {
         "schema_version": "1.0.0",
-        "manifolddiff_version": "0.1.0",
-        "git_sha": "97c1a4a",
+        "manifolddiff_version": "0.1.2",
+        "git_sha": "35ceb23",
         "pytorch_version": "2.11.0+cu128",
         "triton_version": "3.6.0",
         "device": "cuda:0",
@@ -148,7 +148,7 @@
         "model_b_revision": "main",
         "model_a_sha256": null,
         "model_b_sha256": null,
-        "created_at_utc": "2026-12-16T12:48:24.159669+00:00"
+        "created_at_utc": "2026-12-23T15:37:22.655200+00:00"
       }
     },
     {
@@ -157,9 +157,9 @@
       "description": "Statistical Fisher-Rao pullback comparing Base vs. deterministic PEFT LoraConfig(r=16).",
       "layer_count": 8,
       "sample_count": 128,
-      "max_msa_distance": 0.9398152511159422,
-      "mean_msa_distance": 0.7710492135285788,
-      "max_divergence_gap": 0.7655877554038746,
+      "max_msa_distance": 0.9121410904301864,
+      "mean_msa_distance": 0.7382346364514267,
+      "max_divergence_gap": 0.6890876254731478,
       "summary_path": "qwen3b-lora-rank-sweep/summary.json",
       "mesh_path": "qwen3b-lora-rank-sweep/mesh.bin",
       "layers_parquet_path": "qwen3b-lora-rank-sweep/layers.parquet",
@@ -167,8 +167,8 @@
       "checksums_path": "qwen3b-lora-rank-sweep/SHA256SUMS.txt",
       "provenance": {
         "schema_version": "1.0.0",
-        "manifolddiff_version": "0.1.0",
-        "git_sha": "97c1a4a",
+        "manifolddiff_version": "0.1.2",
+        "git_sha": "d7bfe6d",
         "pytorch_version": "2.11.0+cu128",
         "triton_version": "3.6.0",
         "device": "cuda:0",
@@ -185,7 +185,7 @@
         "model_b_revision": "main",
         "model_a_sha256": null,
         "model_b_sha256": null,
-        "created_at_utc": "2026-12-16T12:30:54.190766+00:00"
+        "created_at_utc": "2026-12-23T15:06:23.018514+00:00"
       }
     },
     {
@@ -194,9 +194,9 @@
       "description": "Continuous pullback geometry comparing facebook/dinov2-base against facebook/convnext-base-224.",
       "layer_count": 4,
       "sample_count": 64,
-      "max_msa_distance": 0.7638481136487205,
-      "mean_msa_distance": 0.5025581253003464,
-      "max_divergence_gap": 0.595001800785908,
+      "max_msa_distance": 0.7644689431237489,
+      "mean_msa_distance": 0.42587118665896684,
+      "max_divergence_gap": 0.6175560015157777,
       "summary_path": "vision-vit-vs-convnext/summary.json",
       "mesh_path": "vision-vit-vs-convnext/mesh.bin",
       "layers_parquet_path": "vision-vit-vs-convnext/layers.parquet",
@@ -204,8 +204,8 @@
       "checksums_path": "vision-vit-vs-convnext/SHA256SUMS.txt",
       "provenance": {
         "schema_version": "1.0.0",
-        "manifolddiff_version": "0.1.0",
-        "git_sha": "34bc00d",
+        "manifolddiff_version": "0.1.2",
+        "git_sha": "d7bfe6d",
         "pytorch_version": "2.11.0+cu128",
         "triton_version": "3.6.0",
         "device": "cuda:0",
@@ -222,7 +222,7 @@
         "model_b_revision": "main",
         "model_a_sha256": null,
         "model_b_sha256": null,
-        "created_at_utc": "2026-12-16T11:23:48.118833+00:00"
+        "created_at_utc": "2026-12-23T14:41:20.262886+00:00"
       }
     }
   ]

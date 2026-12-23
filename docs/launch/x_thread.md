@@ -1,13 +1,13 @@
-# X (Twitter) Launch Thread — ManifoldDiff v0.1.2
+# X (Twitter) Launch Thread — ManifoldDiff v0.2.0
 
 **5-tweet technical thread** (each tweet <= 280 chars; attach `atlas_dark.png` to Tweet 1 and Triton benchmark table screenshot to Tweet 3).
 
 ---
 
 ### Tweet 1 (The Hook + Live URL)
-Quantize Qwen2.5-3B from BF16 to 4-bit NF4 and Linear CKA at layer 0 says the models are 0.9989 identical.
+Quantize Qwen2.5-3B from BF16 to 4-bit NF4 and by layer 30 Linear CKA still says the models are 0.9230 similar.
 
-Fisher-Rao Metric Similarity Analysis (#NeurIPS2026 Best Paper, arXiv:2603.28764) says similarity fell to 0.0136 (+0.9853 blind-spot gap).
+Fisher-Rao Metric Similarity Analysis (#NeurIPS2026 Best Paper, arXiv:2603.28764) says intrinsic similarity fell to 0.0840 (+0.8390 gap).
 
 Meet ManifoldDiff:
 https://manifolddiff-atlas.sashwat2212.workers.dev
@@ -24,7 +24,7 @@ Real checkpoints break naive JVP (FlashAttention, 4-bit NF4) and blow up VRAM at
 
 ManifoldDiff ships a 3-tier AD dispatcher + a vocab-chunked fused @triton.jit kernel on NVIDIA L4:
 - 31.2x lower aux buffer (62.50 -> 2.00 MiB at V=128k)
-- 1.20x–1.40x faster than chunked PyTorch
+- 2.25x–2.38x faster than Chan FP64 chunked PyTorch
 - Parity PASS (1e-4)
 
 ### Tweet 4 (Zero-Server-Cost 3D Atlas)

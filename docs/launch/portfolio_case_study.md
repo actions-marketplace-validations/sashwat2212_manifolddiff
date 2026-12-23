@@ -16,7 +16,7 @@ When ML teams fine-tune LLMs with LoRA, apply 4-bit NF4 quantization, or run pos
   - *Engine B (Statistical Manifold Fisher-Rao):* 3-tier AD dispatcher (`exact_dual_jvp` -> `local_vjp` -> `central_fd`) that handles FlashAttention, PEFT LoRA wrappers, and 4-bit NF4 `bitsandbytes` modules cleanly.
 - **Fused Vocabulary-Chunked `@triton.jit` Kernel:**
   - Computes Fisher-Rao pullbacks over `chunk_size=4096` vocabulary tiles with IEEE fp32 accumulation, avoiding `(B, V, k)` dense allocation.
-  - Verified on NVIDIA L4 (`torch 2.11.0+cu128`, `triton 3.6.0`): **`31.2x` smaller auxiliary buffer** (`62.50 -> 2.00 MiB` at `V = 128k`), **`1.20x–1.40x` faster** than chunked PyTorch (`7.27 ms` at `V = 32k`, `26.77 ms` at `V = 128k`), and **`PASS`** parity (`atol=1e-4, rtol=1e-4`).
+  - Verified on NVIDIA L4 (`torch 2.11.0+cu128`, `triton 3.6.0`): **`31.2x` smaller auxiliary buffer** (`62.50 -> 2.00 MiB` at `V = 128k`), **`2.25x–2.38x` faster** than Chan FP64 chunked PyTorch (`7.245 ms` at `V = 32k`, `26.559 ms` at `V = 128k`), and **`PASS`** parity (`atol=1e-4, rtol=1e-4`).
 - **Strict `float64` SPD Solver:** Tikhonov damping + Cholesky with `eigh` fallback producing bounded $d_{\mathrm{SR}} \in [0, 1]$, MSA Similarity, Hilbert projective, AIRM, Log-Euclidean, Bures-Wasserstein, CKA, RSA, and bootstrap CIs.
 - **Zero-Server-Cost 3D Observatory (`$0/mo`):**
   - Precomputed SHA-256 verified Atlas bundles (`summary.json`, `mesh.bin`, `layers.parquet`, `samples.parquet`) served from Cloudflare Workers Static Assets with strict CSP and immutable Parquet caching.
@@ -26,10 +26,10 @@ When ML teams fine-tune LLMs with LoRA, apply 4-bit NF4 quantization, or run pos
 ## 3. Empirical Results (NVIDIA L4)
 | Study | Mean CKA | Max $d_{\mathrm{SR}}$ | Max Blind-Spot Gap |
 |---|---:|---:|---:|
-| `Qwen/Qwen2.5-3B` BF16 vs. 4-bit NF4 | 0.8640 | **0.9988** | **+0.9853** |
+| `Qwen/Qwen2.5-3B` BF16 vs. 4-bit NF4 | 0.8671 | **0.9676** | **+0.8390** |
 | `Qwen/Qwen2.5-3B` Base vs. Instruct | 0.8647 | **0.8750** | **+0.7897** |
-| `Qwen/Qwen2.5-3B` Base vs. LoRA `r=16` | 0.8510 | **0.9398** | **+0.7656** |
-| `DINOv2-base` vs. `ConvNeXt-base` | 0.8674 | **0.7638** | **+0.5950** |
+| `Qwen/Qwen2.5-3B` Base vs. LoRA `r=16` | 0.6739 | **0.9121** | **+0.6891** |
+| `DINOv2-base` vs. `ConvNeXt-base` | 0.8674 | **0.7645** | **+0.6176** |
 
 ## 4. Production Hardening & Quality Proof
 - **Test & Type Gates:** `158` Python tests (`148` core + `10` E2E), `17` UI tests, `12` Edge tests; `0` `ruff` / `pyright` / `ty` / `tsc` errors.
