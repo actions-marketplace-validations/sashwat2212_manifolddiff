@@ -8,9 +8,9 @@
 
 When ML teams quantize a 3B–70B model to 4-bit NF4, attach a LoRA adapter, or run SFT/DPO alignment, the standard sanity check is **Linear CKA** or cosine similarity on hidden states. If CKA stays above `0.95`, most pipelines assume the internal representation barely moved.
 
-On an NVIDIA L4 comparing `Qwen/Qwen2.5-3B` (BF16) against its 4-bit NF4 quantized counterpart at `model.layers.0`:
-- **Linear CKA:** **`0.9989`** (looks virtually identical)
-- **Fisher-Rao Metric Similarity Analysis (MSA):** **`0.0136`** ($d_{\mathrm{SR}} = 0.9988$ — a **`+0.9853` CKA blind-spot gap**)
+On an NVIDIA L4 comparing `Qwen/Qwen2.5-3B` (BF16) against its 4-bit NF4 quantized counterpart (`float32` compute), early layer `model.layers.0` remains well-aligned (`CKA = 0.9987`, `MSA = 0.8719`), but as quantization drift compounds through depth, by `model.layers.30`:
+- **Linear CKA:** **`0.9230`** (looks closely aligned)
+- **Fisher-Rao Metric Similarity Analysis (MSA):** **`0.0840`** ($d_{\mathrm{SR}} = 0.9160$, peaking at $d_{\mathrm{SR}} = 0.9676$ at layer 10 — a **`+0.8390` CKA blind-spot gap**)
 
 Why? Because CKA compares **extrinsic Euclidean coordinates** of activations. As proven in the **NeurIPS 2026 Best Paper** (*Geometry-Aware Similarity Metrics for Neural Representations on Riemannian and Statistical Manifolds*, Cayco-Gajic & Pellegrino, `arXiv:2603.28764`), two networks can have almost identical activation clouds while having completely different **local sensitivity geometry**—stretching some tangent directions by orders of magnitude while collapsing others.
 
@@ -42,8 +42,8 @@ If you materialize the dense logit tangents $\Delta Z \in \mathbb{R}^{B \times V
 I wrote a **vocabulary-chunked fused `@triton.jit` kernel** (`src/manifolddiff/kernels/_triton_kernel.py`, `chunk_size = 4096`, IEEE fp32 accumulation) that tiles the vocabulary projection, online softmax, weighted mean, and $k \times k$ outer-product accumulation without ever materializing $(B, V, k)$.
 
 Measured on **NVIDIA L4** (`torch 2.11.0+cu128`, `triton 3.6.0`, `atol=1e-4, rtol=1e-4`):
-- **`V = 32,768, k = 32`:** `7.267 ms` vs. `10.138 ms` chunked PyTorch (**`1.40×` faster**), `8.0×` lower aux buffer (`2.00` vs. `16.00 MiB`), parity **PASS** (`6.589e-05`).
-- **`V = 128,000, k = 64`:** `26.767 ms` vs. `32.156 ms` chunked PyTorch (**`1.20×` faster**), **`31.2×` lower aux buffer** (`2.00` vs. `62.50 MiB`), parity **PASS** (`3.096e-04`).
+- **`V = 32,768, k = 32`:** `7.245 ms` vs. `17.252 ms` Chan FP64 chunked PyTorch (**`2.38×` faster**), `8.0×` lower aux buffer (`2.00` vs. `16.00 MiB`), parity **PASS** (`6.658e-05`).
+- **`V = 128,000, k = 64`:** `26.559 ms` vs. `59.685 ms` Chan FP64 chunked PyTorch (**`2.25×` faster**), **`31.2×` lower aux buffer** (`2.00` vs. `62.50 MiB`), parity **PASS** (`3.114e-04`).
 
 ### 3. Ill-Conditioned Pullbacks Fail in `float32`
 Real transformer layers have low effective rank. Running generalized eigendecomposition $A v = \lambda B v$ in `float32` produces negative eigenvalues and `LinAlgError`. ManifoldDiff casts every pullback to **`torch.float64`**, applies scale-preserving Tikhonov damping $G_\varepsilon = G + \varepsilon \frac{\mathrm{tr}(G)}{k} I_k$, attempts Cholesky whitening first, and falls back to clamped symmetric `eigh`.
@@ -54,10 +54,10 @@ Real transformer layers have low effective rank. Running generalized eigendecomp
 
 | Study | Checkpoints | Mean CKA | Max $d_{\mathrm{SR}}$ | Max Blind-Spot Gap |
 |---|---|---:|---:|---:|
-| `qwen3b-bf16-vs-nf4` | `Qwen/Qwen2.5-3B` BF16 vs. 4-bit NF4 | 0.8640 | **0.9988** | **+0.9853** |
+| `qwen3b-bf16-vs-nf4` | `Qwen/Qwen2.5-3B` BF16 vs. 4-bit NF4 (`fp32` compute) | 0.8671 | **0.9676** | **+0.8390** |
 | `qwen3b-base-vs-instruct` | `Qwen/Qwen2.5-3B` vs. `Instruct` | 0.8647 | **0.8750** | **+0.7897** |
-| `qwen3b-lora-rank-sweep` | `Qwen/Qwen2.5-3B` vs. PEFT LoRA `r=16` | 0.8510 | **0.9398** | **+0.7656** |
-| `vision-vit-vs-convnext` | `facebook/dinov2-base` vs. `convnext-base-224` | 0.8674 | **0.7638** | **+0.5950** |
+| `qwen3b-lora-rank-sweep` | `Qwen/Qwen2.5-3B` vs. PEFT LoRA `r=16` | 0.6739 | **0.9121** | **+0.6891** |
+| `vision-vit-vs-convnext` | `facebook/dinov2-base` vs. `convnext-base-224` | 0.8674 | **0.7645** | **+0.6176** |
 
 ---
 
@@ -75,4 +75,4 @@ Most ML web demos spin up a Python backend that crashes the moment a post hits H
 - **GitHub (Apache-2.0):** https://github.com/sashwat2212/manifolddiff
 - **PyPI:** `pip install manifolddiff`
 - **Google Colab:** [One-Click Quickstart Notebook](https://colab.research.google.com/github/sashwat2212/manifolddiff/blob/main/notebooks/quickstart_colab.ipynb)
-- **GitHub Action:** Drop `uses: sashwat2212/manifolddiff@v0.1.2` into your CI to gate LoRA/quantization PRs on `--fail-on-msa-distance`.
+- **GitHub Action:** Drop `uses: sashwat2212/manifolddiff@v0.2.0` into your CI to gate LoRA/quantization PRs on `--fail-on-msa-distance`.

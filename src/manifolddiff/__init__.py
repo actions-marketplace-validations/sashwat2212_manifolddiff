@@ -11,7 +11,7 @@ __all__ = [
     "run_demo_study",
 ]
 
-__version__ = "0.1.2"
+__version__ = "0.2.0"
 
 from manifolddiff.api import DiffConfig, diff_modules, run_demo_study
 from manifolddiff.hf_adapter import HFModelSpec, diff_hf_models

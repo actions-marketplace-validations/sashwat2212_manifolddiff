@@ -2,9 +2,14 @@
 
 All notable changes to `ManifoldDiff` will be documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-23
+
+### Added
+- **Re-Validated NVIDIA L4 Flagship Atlas & Triton CUDA Benchmarks (`ui/public/data/`, `docs/benchmarks/`):** Regenerated all 6 SHA-256 verified studies (`31/31 OK`) on NVIDIA L4 (`torch 2.11.0+cu128`, `triton 3.6.0`) using the audited `float32`-compute NF4 engine, Chan `float64` centered Fisher-Rao covariance, and full 4D spatial tangent basis (`qwen3b-bf16-vs-nf4`: layer 0 aligned `CKA=0.9987 / MSA=0.8719`, deep layer 30 blind-spot gap `+0.8390` with `CKA=0.9230` vs. `MSA=0.0840`; Triton CUDA `2.38x` faster at `V=32k` and `2.25x` faster at `V=128k` vs. Chan FP64 chunked reference).
+- **Null-Control Suite & Daily Cloud Verification (`scripts/null_control.py`, `.github/workflows/daily-repro.yml`):** Added reproducible Fisher-Rao self-vs-self null-control & monotonic perturbation dose-response benchmarks plus automated daily `arXiv:2603.28764` verification.
 
 ### Fixed
+- **Mixed-Dtype HF Checkpoint Alignment (`hf_adapter.py`, `scripts/e2e/run_atlas_batch.py`):** Aligned `_HFContinuousWrapper._run_underlying` input dtype/device to each wrapped model's floating parameters and ran NF4 compute in `float32` (`bnb_4bit_compute_dtype=torch.float32`) for accurate `CentralFDBackend` tangents.
 - **CLI & Colab Demo Defaults (`cli.py`, `api.py`, `notebooks/quickstart_colab.ipynb`):** Default `--probes` to study-safe values (`6` for `rich-vs-lazy`, `4` for `rnn-vs-ssm`, `8` for checkpoints) instead of crashing with `probes=8 > d_in`, and fixed `write_report_parquet` import/calls in `quickstart_colab.ipynb`.
 - **CLI Spec Parity (`cli.py`, `io/parquet_io.py`):** Added `--baselines all|cka|none` to `manifolddiff diff` (`FR-017`) and strict JSON report support (`summary.json` with unknown-key rejection and exported JSON) in `manifolddiff inspect` and `export` (`FR-018`).
 - **Continuous 4D Tangent Basis & `pca` (`engines/continuous.py`, `engines/dispatcher.py`):** Flattened spatial/channel dimensions (`C*H*W`) for 4D image inputs and multi-dimensional `pca` datasets, with matching `LocalVJPBackend` support.

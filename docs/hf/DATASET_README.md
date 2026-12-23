@@ -24,12 +24,12 @@ Six SHA-256 verified **Metric Similarity Analysis (MSA)** checkpoint geometry st
 
 | Study ID | Checkpoints | Engine / AD Tier | Mean CKA | Max $d_{\mathrm{SR}}$ | Max Blind-Spot Gap |
 |---|---|---|---:|---:|---:|
-| `qwen3b-bf16-vs-nf4` | `Qwen/Qwen2.5-3B` BF16 vs. 4-bit NF4 | `statistical` / `central_fd` | 0.8640 | **0.9988** | **+0.9853** |
+| `qwen3b-bf16-vs-nf4` | `Qwen/Qwen2.5-3B` BF16 vs. 4-bit NF4 (`fp32` compute) | `statistical` / `central_fd` | 0.8671 | **0.9676** | **+0.8390** |
 | `qwen3b-base-vs-instruct` | `Qwen/Qwen2.5-3B` vs. `Instruct` | `statistical` / `exact_dual_jvp` | 0.8647 | **0.8750** | **+0.7897** |
-| `qwen3b-lora-rank-sweep` | `Qwen/Qwen2.5-3B` vs. PEFT LoRA `r=16` | `statistical` / `exact_dual_jvp` | 0.8510 | **0.9398** | **+0.7656** |
-| `vision-vit-vs-convnext` | `facebook/dinov2-base` vs. `convnext-base-224` | `continuous` / `exact_dual_jvp` | 0.8674 | **0.7638** | **+0.5950** |
+| `qwen3b-lora-rank-sweep` | `Qwen/Qwen2.5-3B` vs. PEFT LoRA `r=16` | `statistical` / `exact_dual_jvp` | 0.6739 | **0.9121** | **+0.6891** |
+| `vision-vit-vs-convnext` | `facebook/dinov2-base` vs. `convnext-base-224` | `continuous` / `exact_dual_jvp` | 0.8674 | **0.7645** | **+0.6176** |
 | `paper-repro-rich-vs-lazy` | Rich vs. Lazy Regime MLP (Sec. 4.1) | `continuous` / `exact_dual_jvp` | 0.7617 | **0.9814** | **+0.6111** |
-| `paper-repro-rnn-vs-ssm` | Continuous RNN vs. Linear SSM (Sec. 4.2) | `continuous` / `exact_dual_jvp` | 0.5984 | **0.5598** | **+0.1582** |
+| `paper-repro-rnn-vs-ssm` | Continuous RNN vs. Linear SSM (Sec. 4.2) | `continuous` / `exact_dual_jvp` | 0.6334 | **0.6532** | **+0.2866** |
 
 ## Files per Study
 - `layers.parquet` — Schema v1.0 layerwise `cka_linear`, `msa_similarity`, `msa_distance` ($d_{\mathrm{SR}}$), `divergence_gap`, `hilbert_distance`, `airm_distance`, `log_euclid_distance`, `bures_w_distance`, and bootstrap 95% CIs.

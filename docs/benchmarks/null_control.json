@@ -9,7 +9,8 @@
       0.0,
       0.0,
       0.0
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "N2 self vs self (A exact JVP, B central-FD)",
@@ -21,7 +22,8 @@
       0.0005,
       0.0006,
       0.0007
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "N3 self vs self (lm_head rounded via bf16)",
@@ -33,7 +35,8 @@
       0.0004,
       0.0005,
       0.0005
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "D noise sigma=0.0001x weight std",
@@ -45,7 +48,8 @@
       0.0,
       0.0,
       0.0
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "D noise sigma=0.001x weight std",
@@ -57,7 +61,8 @@
       0.0003,
       0.0004,
       0.0004
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "D noise sigma=0.01x weight std",
@@ -69,7 +74,8 @@
       0.003,
       0.0037,
       0.0043
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "D noise sigma=0.1x weight std",
@@ -81,7 +87,8 @@
       0.0293,
       0.0366,
       0.0418
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "D noise sigma=0.3x weight std",
@@ -93,7 +100,8 @@
       0.0864,
       0.1076,
       0.1211
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "D noise sigma=0.001x, B via central-FD",
@@ -105,7 +113,8 @@
       0.0006,
       0.0007,
       0.0008
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "D noise sigma=0.1x, B via central-FD",
@@ -117,7 +126,8 @@
       0.0293,
       0.0366,
       0.0418
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "P independent init",
@@ -129,7 +139,8 @@
       0.2333,
       0.2714,
       0.3044
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "S null central-FD, N=4",
@@ -141,7 +152,8 @@
       0.0005,
       0.0006,
       0.0007
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "S noise 1e-2, N=4",
@@ -153,7 +165,8 @@
       0.0028,
       0.0036,
       0.0044
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "S null central-FD, N=16",
@@ -165,7 +178,8 @@
       0.0005,
       0.0006,
       0.0007
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "S noise 1e-2, N=16",
@@ -177,7 +191,8 @@
       0.0031,
       0.0037,
       0.0044
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "S null central-FD, N=64",
@@ -189,7 +204,8 @@
       0.0005,
       0.0006,
       0.0007
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "S noise 1e-2, N=64",
@@ -201,7 +217,8 @@
       0.003,
       0.0038,
       0.0044
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "K probes=4 self central-FD",
@@ -213,7 +230,8 @@
       0.0002,
       0.0002,
       0.0002
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "K probes=16 self central-FD",
@@ -225,7 +243,8 @@
       0.0005,
       0.0006,
       0.0007
-    ]
+    ],
+    "top_token_prob": null
   },
   {
     "name": "K probes=64 self central-FD",
@@ -237,6 +256,176 @@
       0.0012,
       0.0014,
       0.0016
-    ]
+    ],
+    "top_token_prob": null
+  },
+  {
+    "name": "C head scale 0.5: self vs self (B central-FD)",
+    "mean_msa_distance": 0.024506661561472264,
+    "max_msa_distance": 0.03140663174915923,
+    "mean_cka": 1.0,
+    "per_layer": [
+      0.0179,
+      0.0227,
+      0.026,
+      0.0314
+    ],
+    "top_token_prob": 0.7704699039459229
+  },
+  {
+    "name": "C head scale 0.5: noise 0.01",
+    "mean_msa_distance": 0.1401338253944089,
+    "max_msa_distance": 0.18248496114699858,
+    "mean_cka": 0.9999989192127715,
+    "per_layer": [
+      0.0957,
+      0.1283,
+      0.1541,
+      0.1825
+    ],
+    "top_token_prob": null
+  },
+  {
+    "name": "C head scale 0.5: noise 0.1",
+    "mean_msa_distance": 0.6730397942411488,
+    "max_msa_distance": 0.7823707771936055,
+    "mean_cka": 0.999890594556636,
+    "per_layer": [
+      0.5141,
+      0.6663,
+      0.7294,
+      0.7824
+    ],
+    "top_token_prob": null
+  },
+  {
+    "name": "C head scale 2: self vs self (B central-FD)",
+    "mean_msa_distance": 0.4982821094315546,
+    "max_msa_distance": 0.5680187286697312,
+    "mean_cka": 1.0,
+    "per_layer": [
+      0.4203,
+      0.4839,
+      0.5209,
+      0.568
+    ],
+    "top_token_prob": 0.9850154519081116
+  },
+  {
+    "name": "C head scale 2: noise 0.01",
+    "mean_msa_distance": 0.9410150012352714,
+    "max_msa_distance": 0.9620703970602176,
+    "mean_cka": 0.9999989192127715,
+    "per_layer": [
+      0.8947,
+      0.9486,
+      0.9587,
+      0.9621
+    ],
+    "top_token_prob": null
+  },
+  {
+    "name": "C head scale 2: noise 0.1",
+    "mean_msa_distance": 0.9992420688257426,
+    "max_msa_distance": 0.9995234598193117,
+    "mean_cka": 0.999890594556636,
+    "per_layer": [
+      0.9985,
+      0.9994,
+      0.9995,
+      0.9995
+    ],
+    "top_token_prob": null
+  },
+  {
+    "name": "C head scale 5: self vs self (B central-FD)",
+    "mean_msa_distance": 0.47263233083277173,
+    "max_msa_distance": 0.5171339601015615,
+    "mean_cka": 1.0,
+    "per_layer": [
+      0.4744,
+      0.5171,
+      0.4208,
+      0.4782
+    ],
+    "top_token_prob": 0.9982264041900635
+  },
+  {
+    "name": "C head scale 5: noise 0.01",
+    "mean_msa_distance": 0.8227678398503679,
+    "max_msa_distance": 0.9249811155877288,
+    "mean_cka": 0.9999989192127715,
+    "per_layer": [
+      0.925,
+      0.8991,
+      0.7329,
+      0.7341
+    ],
+    "top_token_prob": null
+  },
+  {
+    "name": "C head scale 5: noise 0.1",
+    "mean_msa_distance": 0.8901679248265799,
+    "max_msa_distance": 0.9990829758138671,
+    "mean_cka": 0.999890594556636,
+    "per_layer": [
+      0.9991,
+      0.9371,
+      0.8122,
+      0.8123
+    ],
+    "top_token_prob": null
+  },
+  {
+    "name": "B bf16 self vs self (exact JVP)",
+    "mean_msa_distance": 1.1084883011491797e-15,
+    "max_msa_distance": 1.1449174941446927e-15,
+    "mean_cka": 1.0,
+    "per_layer": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "top_token_prob": null
+  },
+  {
+    "name": "B bf16 self vs self (B central-FD)",
+    "mean_msa_distance": 0.10936904188691057,
+    "max_msa_distance": 0.12798883099009517,
+    "mean_cka": 1.0,
+    "per_layer": [
+      0.0887,
+      0.1011,
+      0.1198,
+      0.128
+    ],
+    "top_token_prob": null
+  },
+  {
+    "name": "B bf16 noise 1e-2 (exact JVP)",
+    "mean_msa_distance": 0.00444715770916001,
+    "max_msa_distance": 0.005981027431676222,
+    "mean_cka": 0.999998139090285,
+    "per_layer": [
+      0.0028,
+      0.004,
+      0.005,
+      0.006
+    ],
+    "top_token_prob": null
+  },
+  {
+    "name": "B bf16 noise 1e-2 (B central-FD)",
+    "mean_msa_distance": 0.10869600716795318,
+    "max_msa_distance": 0.12662151439526909,
+    "mean_cka": 0.999998139090285,
+    "per_layer": [
+      0.0871,
+      0.1022,
+      0.1189,
+      0.1266
+    ],
+    "top_token_prob": null
   }
 ]

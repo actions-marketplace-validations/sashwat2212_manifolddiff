@@ -23,13 +23,13 @@ manifolddiff inspect ./runs/rich-vs-lazy/layers.parquet
 
 | Study | Checkpoints | Mean CKA | Max $d_{\mathrm{SR}}$ | Max CKA Blind-Spot Gap |
 |---|---|---:|---:|---:|
-| `qwen3b-bf16-vs-nf4` | `Qwen/Qwen2.5-3B` BF16 vs. 4-bit NF4 | 0.8640 | **0.9988** | **+0.9853** |
+| `qwen3b-bf16-vs-nf4` | `Qwen/Qwen2.5-3B` BF16 vs. 4-bit NF4 (`fp32` compute) | 0.8671 | **0.9676** | **+0.8390** |
 | `qwen3b-base-vs-instruct` | `Qwen/Qwen2.5-3B` vs. `Instruct` | 0.8647 | **0.8750** | **+0.7897** |
-| `qwen3b-lora-rank-sweep` | `Qwen/Qwen2.5-3B` vs. PEFT LoRA `r=16` | 0.8510 | **0.9398** | **+0.7656** |
-| `vision-vit-vs-convnext` | `facebook/dinov2-base` vs. `convnext-base-224` | 0.8674 | **0.7638** | **+0.5950** |
+| `qwen3b-lora-rank-sweep` | `Qwen/Qwen2.5-3B` vs. PEFT LoRA `r=16` | 0.6739 | **0.9121** | **+0.6891** |
+| `vision-vit-vs-convnext` | `facebook/dinov2-base` vs. `convnext-base-224` | 0.8674 | **0.7645** | **+0.6176** |
 
 ## Documentation Map
 - **[Mathematics & Paper Verification](math_verification.md)** — Exact equations from `arXiv:2603.28764` (`d_SR`, Theorem 2.2, Fisher-Rao pullback).
-- **[Triton CUDA Benchmarks (NVIDIA L4)](benchmarks/triton_l4_128k.md)** — `31.2x` aux HBM reduction at `V=128k`, `1.20x–1.40x` faster than chunked PyTorch, parity `PASS`.
+- **[Triton CUDA Benchmarks (NVIDIA L4)](benchmarks/triton_l4_128k.md)** — `31.2x` aux HBM reduction at `V=128k`, `2.25x–2.38x` faster than Chan FP64 chunked PyTorch, parity `PASS`.
 - **[Security & Supply-Chain Audit](security/phase4-security-report.md)** — `ast-grep`, Semgrep (`9/9` rulesets, `0` TPs), sharp-edges remediations, `0` CVEs.
 - **[Architecture & Solution Design](03_architecture_and_solution_design.md)** — Dual engines, 3-tier AD dispatcher, static-first 3D Atlas, and DuckDB-WASM architecture.
