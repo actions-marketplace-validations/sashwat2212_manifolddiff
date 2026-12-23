@@ -464,6 +464,16 @@ class _HFContinuousAdapter(nn.Module):
         self._accepts_inputs_embeds, self._accepts_pixel_values, self._accepts_use_cache = (
             _forward_signature_flags(model)
         )
+        first_float_param = next(
+            (p for p in model.parameters() if p.is_floating_point()),
+            None,
+        )
+        self._target_device: torch.device | None = (
+            first_float_param.device if first_float_param is not None else None
+        )
+        self._target_dtype: torch.dtype | None = (
+            first_float_param.dtype if first_float_param is not None else None
+        )
 
         named_inner = dict(cast("Iterable[tuple[str, nn.Module]]", model.named_modules()))
         self._targets: list[tuple[str, nn.Module, _TapModule]] = []
@@ -494,6 +504,14 @@ class _HFContinuousAdapter(nn.Module):
 
     def _run_underlying(self, x: torch.Tensor) -> object:
         model = self._wrapped_models[0]
+        if x.is_floating_point() and (
+            (self._target_dtype is not None and x.dtype != self._target_dtype)
+            or (self._target_device is not None and x.device != self._target_device)
+        ):
+            x = x.to(
+                device=self._target_device or x.device,
+                dtype=self._target_dtype or x.dtype,
+            )
         if self._modality == "causal-lm":
             last_tok = x.unsqueeze(1) if x.ndim == 2 else x  # noqa: PLR2004
             if self._prefix_embeds is not None and x.ndim == 2:  # noqa: PLR2004
