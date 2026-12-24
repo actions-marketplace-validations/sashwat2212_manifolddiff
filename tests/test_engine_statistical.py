@@ -231,7 +231,10 @@ def test_central_fd_bfloat16_high_dim_avoids_ulp_underflow() -> None:
 
     res_f32 = CentralFDBackend().compute(lin_f32, x_bf16, basis)
     expected_f32 = (lin_f32.weight @ basis.to(torch.float32)).unsqueeze(0)
-    assert torch.allclose(res_f32.tangents.to(torch.float32), expected_f32, atol=1e-2, rtol=1e-2)
+    # Output tangents are cast back to x_bf16.dtype (bfloat16, eps=7.8e-3), so 2.5e-2 bounds ~3 ULP.
+    assert torch.allclose(
+        res_f32.tangents.to(torch.float32), expected_f32, atol=2.5e-2, rtol=2.5e-2
+    )
 
     # Case 2: native bfloat16 weights rejecting float32 input -> ULP-safe step fallback
     lin_bf16 = nn.Linear(d_in, d_out, bias=False).to(torch.bfloat16)
