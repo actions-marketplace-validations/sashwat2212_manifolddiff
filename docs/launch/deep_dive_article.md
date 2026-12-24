@@ -1,4 +1,4 @@
-# Why CKA Missed a 98.5% Geometry Collapse in 4-bit Qwen2.5-3B — and Writing a Fused Triton Fisher-Rao Kernel to Measure It
+# Why CKA Missed an 83.9% Geometry Collapse in 4-bit Qwen2.5-3B — and Writing a Fused Triton Fisher-Rao Kernel to Measure It
 
 *Substack / Dev.to / Medium Technical Deep-Dive — ManifoldDiff (`arXiv:2603.28764`)*
 
