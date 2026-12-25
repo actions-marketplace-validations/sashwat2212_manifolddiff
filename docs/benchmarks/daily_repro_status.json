@@ -1,6 +1,6 @@
 {
-  "verified_at_utc": "2026-12-24T20:47:45.305578+00:00",
+  "verified_at_utc": "2026-12-25T20:45:45.082793+00:00",
   "status": "pass",
   "paper": "arXiv:2603.28764",
-  "output": "=== arXiv:2603.28764 (MSA) Core Geometry Reproduction ===\n(a) Orthogonal + Positive Scale Invariance d_SR : 9.853e-16 (expect ~0)\n(b) Lazy MLP init->trained drift d_SR           : 0.0452\n(b) Rich MLP init->trained drift d_SR           : 0.8374\n(b) Rich vs. Lazy trained separation d_SR       : 0.8465\n(c) SimpleLinearSSM rotated self-check d_SR     : 1.824e-07 (expect ~0)\n(c) Continuous GRU vs. SimpleLinearSSM d_SR     : 0.5759\nElapsed wall time                               : 4.02s"
+  "output": "=== arXiv:2603.28764 (MSA) Core Geometry Reproduction ===\n(a) Orthogonal + Positive Scale Invariance d_SR : 9.714e-16 (expect ~0)\n(b) Lazy MLP init->trained drift d_SR           : 0.0452\n(b) Rich MLP init->trained drift d_SR           : 0.8372\n(b) Rich vs. Lazy trained separation d_SR       : 0.8464\n(c) SimpleLinearSSM rotated self-check d_SR     : 1.906e-07 (expect ~0)\n(c) Continuous GRU vs. SimpleLinearSSM d_SR     : 0.5759\nElapsed wall time                               : 3.48s"
 }
