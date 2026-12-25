@@ -41,7 +41,7 @@ I implemented **ManifoldDiff** (Apache-2.0), a Python / PyTorch / Triton toolkit
 - `Qwen/Qwen2.5-3B` Base vs. Instruct (8L, Fisher-Rao): Mean CKA `0.8647`, Max $d_{\mathrm{SR}}$ `0.8750`, Max Gap `+0.7897`
 - `Qwen/Qwen2.5-3B` vs. PEFT LoRA `r=16` (8L, Fisher-Rao): Mean CKA `0.6739`, Max $d_{\mathrm{SR}}$ `0.9121`, Max Gap `+0.6891`
 - `DINOv2-base` vs. `ConvNeXt-base` (4L, Continuous Pullback): Mean CKA `0.8674`, Max $d_{\mathrm{SR}}$ `0.7645`, Max Gap `+0.6176`
-- Paper reproductions: Rich vs. Lazy MLP (Sec. 4.1, Max $d_{\mathrm{SR}}$ `0.9814`) and Continuous RNN vs. Linear SSM (Sec. 4.2, Max $d_{\mathrm{SR}}$ `0.5598`)
+- Paper reproductions: Rich vs. Lazy MLP (Sec. 4.1, Max $d_{\mathrm{SR}}$ `0.9814`) and Continuous RNN vs. Linear SSM (Sec. 4.2, Max $d_{\mathrm{SR}}$ `0.6532`)
 
 **Systems Highlights:**
 - Strict `float64` SPD generalized eigensolver ($d_{\mathrm{SR}}$, MSA Similarity, Hilbert projective, AIRM, Log-Euclidean, Bures-Wasserstein, Linear/RBF CKA, RSA, bootstrap CIs).

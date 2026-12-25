@@ -5,7 +5,7 @@
 
 [![CI](https://github.com/sashwat2212/manifolddiff/actions/workflows/ci.yml/badge.svg)](https://github.com/sashwat2212/manifolddiff/actions/workflows/ci.yml)
 [![PyPI version](https://img.shields.io/pypi/v/manifolddiff.svg)](https://pypi.org/project/manifolddiff/)
-[![PyPI downloads](https://img.shields.io/pypi/dm/manifolddiff.svg)](https://pypi.org/project/manifolddiff/)
+[![PyPI downloads](https://img.shields.io/pypi/dm/manifolddiff.svg)](https://pypistats.org/packages/manifolddiff)
 [![Python 3.11–3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](pyproject.toml)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/sashwat2212/manifolddiff/blob/main/notebooks/quickstart_colab.ipynb)
 [![Live Atlas](https://img.shields.io/badge/Live_Atlas-Cloudflare_Edge-f38020.svg)](https://manifolddiff-atlas.sashwat2212.workers.dev)
@@ -186,6 +186,11 @@ If you use `ManifoldDiff` in research or engineering benchmarks, please cite bot
   archivePrefix={arXiv}
 }
 ```
+
+## Related ML Systems Projects
+
+- **[`loraspec`](https://github.com/sashwat2212/loraspec)** ([PyPI](https://pypi.org/project/loraspec/)) — Pre-flight Grassmann/SVD subspace collision auditor, factorized `KnOTS` alignment merger, and `@triton.jit` Top-k `Arrow-SGMV` multi-LoRA serving engine.
+- **[`dasv`](https://github.com/sashwat2212/dasv)** ([PyPI](https://pypi.org/project/dasv/)) — Pre-flight adversarial security, construct-validity, and RLVR policy-gradient signal auditor for RL post-training environments.
 
 ## License
 
