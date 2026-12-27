@@ -29,6 +29,10 @@ _linalg_eigvalsh = cast(
     "Callable[[torch.Tensor], torch.Tensor]",
     torch.linalg.eigvalsh,  # pyright: ignore[reportUnknownMemberType]
 )
+_linalg_inv = cast(
+    "Callable[[torch.Tensor], torch.Tensor]",
+    torch.linalg.inv,  # pyright: ignore[reportUnknownMemberType]
+)
 
 
 def _make_spd(dim: int, seed: int, scale: float = 1.0) -> torch.Tensor:
@@ -356,3 +360,50 @@ class TestAggregateMsa:
                 torch.tensor([0.1, 0.2], dtype=torch.float64),
                 weights=torch.tensor([0.0, 0.0], dtype=torch.float64),
             )
+
+
+class TestRiemannianGroupInvariances:
+    """Verify GL(k) congruence, inversion, and non-finite input invariants of SPD metrics."""
+
+    @pytest.mark.parametrize(("dim", "seed"), [(4, 11), (6, 29), (8, 53)])
+    def test_gl_congruence_and_inversion_invariance(self, dim: int, seed: int) -> None:
+        a = _make_spd(dim, seed=seed)
+        b = _make_spd(dim, seed=seed + 100)
+
+        gen = torch.Generator().manual_seed(seed + 200)
+        # Non-orthogonal invertible P in GL(k) (well-conditioned via diagonal shift)
+        p_mat = torch.randn((dim, dim), generator=gen, dtype=torch.float64)
+        p_mat = p_mat + (dim + 1.0) * torch.eye(dim, dtype=torch.float64)
+
+        base = compare_spd_metrics(a, b, eps=0.0)
+        congruent = compare_spd_metrics(p_mat.T @ a @ p_mat, p_mat.T @ b @ p_mat, eps=0.0)
+        inverted = compare_spd_metrics(_linalg_inv(a), _linalg_inv(b), eps=0.0)
+
+        # GL(k) congruence invariance holds for d_SR, Hilbert projective, and AIRM
+        assert congruent.msa_distance == pytest.approx(base.msa_distance, abs=1e-9)
+        assert congruent.hilbert_distance == pytest.approx(base.hilbert_distance, abs=1e-9)
+        assert congruent.airm_distance == pytest.approx(base.airm_distance, abs=1e-9)
+
+        # Matrix inversion invariance holds for d_SR, Hilbert, AIRM, and Log-Euclidean
+        assert inverted.msa_distance == pytest.approx(base.msa_distance, abs=1e-9)
+        assert inverted.hilbert_distance == pytest.approx(base.hilbert_distance, abs=1e-9)
+        assert inverted.airm_distance == pytest.approx(base.airm_distance, abs=1e-9)
+        assert inverted.log_euclid_distance == pytest.approx(base.log_euclid_distance, abs=1e-9)
+
+    @pytest.mark.parametrize("bad_value", [float("nan"), float("inf"), float("-inf")])
+    def test_non_finite_entries_set_degenerate_flag_and_return_finite_metrics(
+        self,
+        bad_value: float,
+    ) -> None:
+        a = _make_spd(4, seed=42)
+        b = _make_spd(4, seed=43)
+        a[1, 2] = bad_value
+
+        res = compare_spd_metrics(a, b)
+        assert res.degenerate_flag is True
+        assert 0.0 <= res.msa_distance <= 1.0
+        assert 0.0 <= res.msa_similarity <= 1.0
+        assert math.isfinite(res.hilbert_distance)
+        assert math.isfinite(res.airm_distance)
+        assert math.isfinite(res.log_euclid_distance)
+        assert math.isfinite(res.bures_w_distance)
