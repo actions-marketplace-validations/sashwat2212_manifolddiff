@@ -170,3 +170,53 @@ def test_fisher_rao_reference_peaked_logits_no_cancellation() -> None:
     eigvals = _eigvalsh(actual)
     assert float(eigvals.min().item()) >= -1e-12
     assert torch.allclose(actual, expected, atol=1e-5, rtol=1e-5)
+
+
+def test_fisher_rao_reference_logit_shift_and_chunk_size_invariance() -> None:
+    gen = torch.Generator().manual_seed(606)
+    batch_size, d_model, vocab_size, k = 3, 16, 257, 8
+    hidden = torch.randn(batch_size, d_model, generator=gen, dtype=torch.float32)
+    tangents = torch.randn(batch_size, d_model, k, generator=gen, dtype=torch.float32) * 0.4
+    lm_head_weight = torch.randn(vocab_size, d_model, generator=gen, dtype=torch.float32) * 0.3
+    lm_head_bias = torch.randn(vocab_size, generator=gen, dtype=torch.float32) * 0.2
+
+    base = fisher_rao_reference(
+        hidden,
+        tangents,
+        lm_head_weight,
+        lm_head_bias=lm_head_bias,
+        chunk_size=64,
+    )
+    shifted = fisher_rao_reference(
+        hidden,
+        tangents,
+        lm_head_weight,
+        lm_head_bias=lm_head_bias + 75.0,
+        chunk_size=64,
+    )
+    assert torch.allclose(shifted, base, atol=1e-6, rtol=1e-6)
+
+    for chunk_size in (17, 128, 512):
+        tiled = fisher_rao_reference(
+            hidden,
+            tangents,
+            lm_head_weight,
+            lm_head_bias=lm_head_bias,
+            chunk_size=chunk_size,
+        )
+        assert torch.allclose(tiled, base, atol=1e-6, rtol=1e-6)
+
+
+def test_fisher_rao_reference_quadratic_tangent_scaling_and_zero_tangents() -> None:
+    gen = torch.Generator().manual_seed(707)
+    hidden = torch.randn(2, 12, generator=gen, dtype=torch.float32)
+    tangents = torch.randn(2, 12, 6, generator=gen, dtype=torch.float32)
+    lm_head_weight = torch.randn(193, 12, generator=gen, dtype=torch.float32) * 0.25
+
+    base = fisher_rao_reference(hidden, tangents, lm_head_weight, chunk_size=48)
+    alpha = 2.5
+    scaled = fisher_rao_reference(hidden, tangents * alpha, lm_head_weight, chunk_size=48)
+    zeros = fisher_rao_reference(hidden, torch.zeros_like(tangents), lm_head_weight, chunk_size=48)
+
+    assert torch.allclose(scaled, base * (alpha**2), atol=1e-6, rtol=1e-6)
+    assert torch.allclose(zeros, torch.zeros_like(base), atol=1e-12)
