@@ -231,3 +231,19 @@ class TestBootstrapCi:
             bootstrap_ci([0.1, 0.2], alpha=0.0)
         with pytest.raises(ValueError, match=r"alpha"):
             bootstrap_ci([0.1, 0.2], alpha=1.0)
+
+    def test_ci_width_monotonic_in_alpha_and_affine_equivariant(self) -> None:
+        gen = torch.Generator().manual_seed(314)
+        vals = torch.randn((120,), generator=gen, dtype=torch.float64)
+
+        ci_99 = bootstrap_ci(vals, n_resamples=800, alpha=0.01, seed=42)
+        ci_95 = bootstrap_ci(vals, n_resamples=800, alpha=0.05, seed=42)
+        ci_80 = bootstrap_ci(vals, n_resamples=800, alpha=0.20, seed=42)
+
+        assert ci_99[0] <= ci_95[0] <= ci_80[0] <= ci_80[1] <= ci_95[1] <= ci_99[1]
+        assert (ci_99[1] - ci_99[0]) > (ci_95[1] - ci_95[0]) > (ci_80[1] - ci_80[0])
+
+        scale, shift = 3.5, -1.25
+        ci_affine = bootstrap_ci(vals * scale + shift, n_resamples=800, alpha=0.05, seed=42)
+        assert ci_affine[0] == pytest.approx(ci_95[0] * scale + shift, abs=1e-12)
+        assert ci_affine[1] == pytest.approx(ci_95[1] * scale + shift, abs=1e-12)
